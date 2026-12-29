@@ -3,13 +3,30 @@
 ;   iscc scripts\windows-setup.iss
 ; The result is target\Disk-Timeline-Setup.exe. It needs Inno Setup 6.
 
+#ifndef Exe
 #define Exe "..\target\release\disk-timeline.exe"
+#endif
+#ifndef Title
+#define Title "Disk Timeline"
+#endif
+#ifndef Output
+#define Output "Disk-Timeline-Setup"
+#endif
+#ifndef License
+#define License "..\LICENSE"
+#endif
+#ifndef OutDir
+#define OutDir "..\target"
+#endif
 #define Version GetVersionNumbersString(Exe)
 
 [Setup]
 AppId=com.2tsoftwareapp.disk-timeline
-AppName=Disk Timeline
+AppName={#Title}
 AppVersion={#Version}
+#if Title != "Disk Timeline"
+UninstallDisplayName={#Title}
+#endif
 AppPublisher=2T Software
 AppPublisherURL=https://2tsoftwareapp.github.io/disk-timeline/
 DefaultDirName={autopf}\Disk Timeline
@@ -20,8 +37,8 @@ PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0.17763
-OutputDir=..\target
-OutputBaseFilename=Disk-Timeline-Setup
+OutputDir={#OutDir}
+OutputBaseFilename={#Output}
 SetupIconFile=..\assets\icons\disk-timeline.ico
 UninstallDisplayIcon={app}\disk-timeline.exe
 WizardStyle=modern
@@ -32,15 +49,18 @@ CloseApplications=force
 RestartApplications=no
 
 [Files]
-Source: "{#Exe}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#Exe}"; DestDir: "{app}"; DestName: "disk-timeline.exe"; Flags: ignoreversion
 Source: "..\assets\icons\disk-timeline.png"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
+Source: "{#License}"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
+#ifdef Notices
+Source: "{#Notices}"; DestDir: "{app}"; DestName: "THIRD-PARTY.txt"; Flags: ignoreversion
+#endif
 
 [Icons]
 Name: "{autoprograms}\Disk Timeline"; Filename: "{app}\disk-timeline.exe"; AppUserModelID: "disk-timeline"
 
 [Run]
-Filename: "{app}\disk-timeline.exe"; Description: "Open Disk Timeline"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\disk-timeline.exe"; Description: "Open {#Title}"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]
 Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM disk-timeline.exe"; Flags: runhidden; RunOnceId: "Stop"
