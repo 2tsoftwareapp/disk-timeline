@@ -59,7 +59,7 @@ fn main() {
         setup: Some(State::setup),
         poll: Some(|s, _, tx: &mut Tx| s.poll(tx)),
         // Headless snapshot of one level down.
-        scenes: &[("drill", |s| s.open_dir(0)), ("week", |s| s.preset(7)), ("map", |s| s.view = View::Map), ("hot", |s| s.set_view(View::Hot)), ("confirm", |s| s.trash(0)), ("point", |s| s.pointed = s.scans.last().map(|x| x.id)), ("guide", |s| s.daily = Some(false))],
+        scenes: &[("drill", |s| s.open_dir(0)), ("week", |s| s.preset(7)), ("map", |s| s.view = View::Map), ("hot", |s| s.set_view(View::Hot)), ("confirm", |s| s.trash(0)), ("point", |s| s.pointed = s.scans.last().map(|x| x.id)), ("guide", |s| s.daily = Some(false)), ("menu", |s| s.menu = Some(ui::menu::Menu { dir: s.items[0].change.dir, at: (300.0, 390.0), sure: true })), ("choose", State::choose_folder)],
         ..AppSpec::new("Disk Timeline", (960.0, 760.0), State::load, view)
     };
     #[cfg(target_os = "macos")]
@@ -72,7 +72,7 @@ fn main() {
 mod tests {
     use super::*;
     use crate::state::closest;
-    use rune::{Env, Runtime};
+    use rune::{Env, Key, KeyEvent, Mods, Runtime};
 
     #[test]
     fn the_trash_button_needs_two_presses() {
@@ -143,42 +143,133 @@ mod tests {
         assert!(ui::hero::about(&rt.state, 1).contains("+1.0 MB since "));
     }
 
-    #[cfg(target_os = "macos")]
+    /// Presses and lets go of the element keyed `key`, then lets it settle.
+    fn press(rt: &mut Runtime<State>, key: &str) {
+        let (x, y) = rt.find(key).unwrap_or_else(|| panic!("no {key}"));
+        rt.pointer_down(x, y);
+        rt.frame(1.0 / 60.0);
+        rt.pointer_up(x, y);
+        settle(rt);
+    }
+
+    fn settle(rt: &mut Runtime<State>) {
+        for _ in 0..30 {
+            rt.frame(1.0 / 30.0);
+        }
+    }
+
+    fn right_click(rt: &mut Runtime<State>, key: &str) {
+        let (x, y) = rt.find(key).unwrap_or_else(|| panic!("no {key}"));
+        rt.secondary_down(x, y);
+        rt.secondary_up(x, y);
+        settle(rt);
+    }
+
+    fn escape(rt: &mut Runtime<State>) {
+        rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
+        settle(rt);
+    }
+
+    fn victim(s: &State) -> usize {
+        s.items.iter().position(|i| i.change.name == "victim").unwrap()
+    }
+
     #[test]
     fn a_right_click_opens_the_menu_of_that_folder() {
-        for (name, see) in [("list", View::List), ("map", View::Map)] {
+        for (name, tab) in [("list", "view-list"), ("map", "view-map")] {
             let (mut rt, dir) = compared(name);
-            let (x, y) = rt.find(if see == View::Map { "view-map" } else { "view-list" }).unwrap();
-            rt.pointer_down(x, y);
-            rt.pointer_up(x, y);
-            for _ in 0..60 {
-                rt.frame(1.0 / 30.0);
-            }
-            let i = rt.state.items.iter().position(|i| i.change.name == "victim").unwrap();
-            let key = &rt.state.items[i].key;
-            let key = if see == View::Map { format!("tile-{key}") } else { format!("{key}/open") };
-            let (x, y) = rt.find(&key).unwrap_or_else(|| panic!("no {key} in the {name}"));
-            rt.secondary_down(x, y);
-            rt.secondary_up(x, y);
-            rt.frame(1.0 / 60.0);
-            assert_eq!(rt.popup_menu(), ui::menu::folder_menu(&rt.state, i).as_ref(), "{name}");
-            assert!(rt.popup_menu().is_some(), "{name}");
-            rt.resolve_popup(Some("inside")).unwrap();
-            rt.frame(1.0 / 60.0);
+            press(&mut rt, tab);
+            let key = rt.state.items[victim(&rt.state)].key.clone();
+            let key = if name == "map" { format!("tile-{key}") } else { format!("{key}/open") };
+            right_click(&mut rt, &key);
+            assert!(rt.popup_menu().is_none(), "drawn by the app, not the system");
+            escape(&mut rt);
+            assert!(rt.state.menu.is_none(), "{name}: Escape closes it");
+            right_click(&mut rt, &key);
+            press(&mut rt, "menu-inside");
+            assert!(rt.state.menu.is_none(), "{name}");
             assert_eq!(rt.state.trail.last().unwrap().1, "victim", "{name}");
             std::fs::remove_dir_all(&dir).unwrap();
         }
     }
 
     #[test]
+    fn the_menu_trashes_on_the_second_press_only() {
+        let (mut rt, dir) = compared("menu-trash");
+        // Gone before the presses, so nothing real is ever moved.
+        std::fs::remove_dir_all(&dir).unwrap();
+        let key = format!("{}/open", rt.state.items[victim(&rt.state)].key);
+        right_click(&mut rt, &key);
+        press(&mut rt, "menu-trash");
+        assert!(rt.state.menu.is_some() && rt.state.error.is_none(), "the first press only asks");
+        press(&mut rt, "menu-trash");
+        assert!(rt.state.menu.is_none());
+        assert!(rt.state.error.is_some(), "the trash tool reports the missing directory");
+    }
+
+    #[test]
+    fn the_menu_works_from_the_keyboard() {
+        let (mut rt, dir) = compared("keys");
+        let key = format!("{}/open", rt.state.items[victim(&rt.state)].key);
+        right_click(&mut rt, &key);
+        for key in [Key::End, Key::Enter] {
+            rt.key(KeyEvent { key, mods: Mods::default() });
+            settle(&mut rt);
+        }
+        assert!(rt.state.menu.as_ref().is_some_and(|m| m.sure), "the last item is the trash, which asks first");
+        for key in [Key::Down, Key::Enter] {
+            rt.key(KeyEvent { key, mods: Mods::default() });
+            settle(&mut rt);
+        }
+        assert_eq!(rt.state.trail.last().unwrap().1, "victim", "past the last item comes the first");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_menu_near_the_corner_stays_in_the_window() {
+        let (mut rt, dir) = compared("corner");
+        press(&mut rt, "view-map");
+        // The one tile reaches down to the corner.
+        rt.secondary_down(940.0, 735.0);
+        rt.secondary_up(940.0, 735.0);
+        settle(&mut rt);
+        let (x, y) = rt.find("menu-trash").unwrap();
+        assert!(x < 850.0 && y < 740.0, "{x} {y}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn a_folder_that_is_gone_has_no_menu() {
         let (mut rt, dir) = compared("gone");
         std::fs::remove_dir_all(&dir).unwrap();
-        let i = rt.state.items.iter().position(|i| i.change.name == "victim").unwrap();
-        assert!(ui::menu::folder_menu(&rt.state, i).is_some());
-        let id = rt.state.items[i].change.dir.unwrap();
-        rt.state.trashed.insert(id);
-        assert!(ui::menu::folder_menu(&rt.state, i).is_none());
+        let id = rt.state.items[victim(&rt.state)].change.dir;
+        assert!(!ui::menu::groups(&rt.state, id).is_empty());
+        rt.state.trashed.extend(id);
+        assert!(ui::menu::groups(&rt.state, id).is_empty());
+    }
+
+    #[test]
+    fn the_chooser_lists_folders_and_goes_into_them() {
+        let (mut rt, dir) = compared("choose");
+        std::fs::create_dir_all(dir.join("root/.secret")).unwrap();
+        std::fs::write(dir.join("root/a-file"), "").unwrap();
+        rt.state.home = rt.state.root.clone();
+        let read = |rt: &mut Runtime<State>| {
+            let c = rt.state.chooser.as_mut().unwrap();
+            c.folders = c.reading.take().unwrap().recv().unwrap();
+            rt.pointer_move(5.0, 5.0);
+        };
+        press(&mut rt, "root-add");
+        read(&mut rt);
+        let shown = |s: &State| s.chooser.as_ref().unwrap().shown().into_iter().cloned().collect::<Vec<_>>();
+        assert_eq!(shown(&rt.state), ["victim"], "no files, and no hidden folders at first");
+        press(&mut rt, "choose-hidden");
+        assert_eq!(shown(&rt.state), [".secret", "victim"]);
+        press(&mut rt, "in-victim");
+        assert!(rt.state.chooser.as_ref().unwrap().dir.ends_with("root/victim"));
+        escape(&mut rt);
+        assert!(rt.state.chooser.is_none());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

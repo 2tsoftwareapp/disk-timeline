@@ -21,19 +21,6 @@ pub fn trash(path: &Path) -> Result<(), String> {
     if out.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&out.stderr).trim().to_string()) }
 }
 
-/// Asks for a folder with the desktop's chooser. None when the person closes it.
-pub fn pick_folder() -> Result<Option<PathBuf>, String> {
-    let out = Command::new("zenity")
-        .args(["--file-selection", "--directory", "--title=Choose a folder to watch"])
-        .output()
-        .map_err(|e| format!("zenity: {e}"))?;
-    match out.status.code() {
-        Some(0) => Ok(Some(PathBuf::from(String::from_utf8_lossy(&out.stdout).trim_end_matches('\n')))),
-        Some(1) => Ok(None),
-        _ => Err(String::from_utf8_lossy(&out.stderr).trim().to_string()),
-    }
-}
-
 /// Free and total bytes of the filesystem holding `path`.
 pub fn disk_space(path: &Path) -> Result<(u64, u64), String> {
     let out = Command::new("df").args(["-B1", "--output=avail,size", "--"]).arg(path).output().map_err(|e| format!("df: {e}"))?;

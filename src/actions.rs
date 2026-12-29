@@ -4,7 +4,20 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-pub use crate::desktop::{ask_disk_access, disk_access_blocked, disk_space, empty_trash, notify, open, pick_folder, trash, trash_items};
+pub use crate::desktop::{ask_disk_access, disk_access_blocked, disk_space, empty_trash, notify, open, trash, trash_items};
+
+/// Names of the folders in `dir`, in alphabetical order. Links are left out, as scans do not follow them.
+pub fn subfolders(dir: &Path) -> Result<Vec<String>, String> {
+    let entries = std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let mut names: Vec<String> = entries
+        .filter_map(Result::ok)
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+        // A name that is not text could not be saved in the list of watched folders.
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .collect();
+    names.sort_by_cached_key(|name| name.to_lowercase());
+    Ok(names)
+}
 
 pub fn nearly_full(free: u64, size: u64) -> bool {
     free.saturating_mul(10) < size

@@ -14,6 +14,8 @@ use crate::actions;
 use crate::calendar;
 use crate::db;
 use crate::theme::{GEIST, HAND, size};
+use crate::ui::chooser::Chooser;
+use crate::ui::menu::Menu;
 
 #[derive(Clone)]
 pub(crate) struct Item {
@@ -82,7 +84,9 @@ pub(crate) struct State {
     /// Every watched folder, home first.
     pub(crate) roots: Vec<PathBuf>,
     /// The folder chooser, while it is open.
-    pub(crate) choosing: Option<Receiver<Result<Option<PathBuf>, String>>>,
+    pub(crate) chooser: Option<Chooser>,
+    /// The right-click menu, while it is open.
+    pub(crate) menu: Option<Menu>,
     pub(crate) scans: Vec<db::Scan>,
     /// Indices into `scans`.
     pub(crate) old: usize,
@@ -230,15 +234,11 @@ impl State {
             self.walked = walked;
             changed = true;
         }
-        if let Some(Ok(chosen)) = self.choosing.as_ref().map(Receiver::try_recv) {
-            self.choosing = None;
+        if let Some(chooser) = &mut self.chooser
+            && let Some(Ok(folders)) = chooser.reading.as_ref().map(Receiver::try_recv)
+        {
+            (chooser.reading, chooser.folders) = (None, folders);
             changed = true;
-            tx.animated();
-            match chosen {
-                Ok(Some(folder)) => self.add_root(folder),
-                Ok(None) => {}
-                Err(e) => self.error = Some(e),
-            }
         }
         let Some(receive) = &self.scanning else { return changed };
         let Ok(result) = receive.try_recv() else { return changed };
@@ -288,10 +288,21 @@ impl State {
     }
 
     pub(crate) fn choose_folder(&mut self) {
-        if self.choosing.is_some() {
-            return;
+        self.browse(self.home.clone());
+    }
+
+    /// Opens `dir` in the folder chooser.
+    pub(crate) fn browse(&mut self, dir: PathBuf) {
+        let at = dir.clone();
+        let reading = Some(self.background(move || actions::subfolders(&at)));
+        let hidden = self.chooser.as_ref().is_some_and(|c| c.hidden);
+        self.chooser = Some(Chooser { dir, folders: Ok(Vec::new()), hidden, reading });
+    }
+
+    pub(crate) fn watch_chosen(&mut self) {
+        if let Some(chooser) = self.chooser.take() {
+            self.add_root(chooser.dir);
         }
-        self.choosing = Some(self.background(actions::pick_folder));
     }
 
     /// Starts watching `folder`, shows it, and scans it if it has no history.

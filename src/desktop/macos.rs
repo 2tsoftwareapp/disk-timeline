@@ -4,7 +4,7 @@ use crate::actions::TrashItem;
 use crate::scan;
 use std::io::ErrorKind;
 use std::os::unix::fs::MetadataExt;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
 fn run(command: &mut Command) -> Result<Vec<u8>, String> {
@@ -24,18 +24,6 @@ pub fn open(path: &Path) -> Result<(), String> {
 /// Recoverable: the directory moves to the Trash, nothing is deleted. The tool ships with macOS 15 and later.
 pub fn trash(path: &Path) -> Result<(), String> {
     run(Command::new("/usr/bin/trash").arg(path)).map(drop)
-}
-
-/// Asks for a folder with the system's chooser. None when the person closes it.
-pub fn pick_folder() -> Result<Option<PathBuf>, String> {
-    let script = "POSIX path of (choose folder with prompt \"Choose a folder to watch\")";
-    match run(Command::new("/usr/bin/osascript").args(["-e", "activate", "-e", script])) {
-        // Collecting the components drops the trailing slash.
-        Ok(out) => Ok(Some(Path::new(String::from_utf8_lossy(&out).trim_end_matches('\n')).components().collect())),
-        // userCanceledErr
-        Err(e) if e.contains("(-128)") => Ok(None),
-        Err(e) => Err(e),
-    }
 }
 
 /// Free and total bytes of the filesystem holding `path`.

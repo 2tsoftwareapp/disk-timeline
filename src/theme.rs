@@ -1,6 +1,6 @@
 //! Colours, fonts, pen strokes and how numbers are written.
 
-use rune::{Color, Curve, Easing, El, Family, TextStyle, Transition, oklch};
+use rune::{Color, Curve, Easing, El, Family, HelpLook, TextStyle, Transition, oklch};
 use rune::tok;
 
 pub(crate) const ROW_H: f32 = 44.0;
@@ -63,6 +63,12 @@ pub(crate) fn theme() -> tok::Theme {
         indicator: Color::srgb(0x3d3d43),
         ..tok::theme(true)
     }
+}
+
+/// Tooltips drawn by the app, in its own colours.
+pub(crate) fn tooltip() -> HelpLook {
+    let t = theme();
+    HelpLook { fill: t.control_off, ink: t.text, ring: Some((1.0, t.card_border)), radius: tok::radius::SM, ..HelpLook::system(true) }
 }
 
 /// The theme's own hover tint is too faint to see on a dark card.

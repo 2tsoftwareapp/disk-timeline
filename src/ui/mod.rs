@@ -1,5 +1,6 @@
 //! The page, put together from its parts.
 
+pub(crate) mod chooser;
 pub(crate) mod guide;
 pub(crate) mod header;
 pub(crate) mod hero;
@@ -13,13 +14,15 @@ use rune::{Cx, El, ScrollSpec, col, el, row, text};
 use rune::tok::{radius, type_};
 use std::borrow::Cow;
 use crate::state::{State, View};
-use crate::theme::{EMPTY, ROW_H, danger, entering, hand, heading, size, theme};
+use crate::theme::{EMPTY, accent, ROW_H, danger, entering, hand, heading, size, theme, tooltip};
+use crate::ui::chooser::chooser;
 use crate::ui::guide::{guide, steps};
 use crate::ui::header::{gauge, header};
 use crate::ui::hero::summary;
 use crate::ui::list::line;
 use crate::ui::list::{columns, crumbs, toolbar};
 use crate::ui::map::map;
+use crate::ui::menu::folder_menu;
 use crate::ui::range::range_dropdown;
 use crate::ui::trash::trash_panel;
 use crate::widgets::{card, centred, quiet, sketch};
@@ -34,6 +37,26 @@ pub(crate) fn waiting(s: &State, title: &str, hint: String) -> El {
 }
 
 pub(crate) fn view(s: &State, cx: &mut Cx<State>) -> El {
+    // The defaults differ by system: macOS draws its own tooltips and picks the focus colour.
+    cx.help_look(tooltip());
+    cx.focus_ring(2.0, 1.0, accent());
+    let page = page(s, cx);
+    // Always wrapped, so the page is the same element whether something is open over it or not.
+    let mut screen = col().w_full().h_full().child(page);
+    if let Some(picker) = &s.picker {
+        screen = screen
+            // Catches the press outside that closes the dropdown, without dimming the page.
+            .child(el().key("range-backdrop").anchored_backdrop("range").w_full().h_full()
+                .on_press(|s: &mut State| s.picker = None))
+            .child(range_dropdown(s, picker));
+    }
+    for over in [folder_menu(s, cx), chooser(s, cx)].into_iter().flatten() {
+        screen = screen.child(over);
+    }
+    screen
+}
+
+fn page(s: &State, cx: &mut Cx<State>) -> El {
     let t = theme();
     let mut page = col().w_full().h_full().padding(16.0).gap(12.0).fill(t.bg).child(header(s));
     if let Some(error) = &s.error {
@@ -98,7 +121,7 @@ pub(crate) fn view(s: &State, cx: &mut Cx<State>) -> El {
     );
     // Keyed by directory so every level opens at the top.
     let dir = s.trail.last().map_or(0, |d| d.0);
-    page = page.child(if s.view == View::Map {
+    page.child(if s.view == View::Map {
         entering(col().key(format!("tree-{dir}")).w_full().grow(1.0).min_h(0.0)).child(map(s, cx))
     } else {
         let (key, first) = if s.view == View::Hot { ("hot".to_string(), "Grew in") } else { (format!("list-{dir}"), "Folder") };
@@ -109,15 +132,5 @@ pub(crate) fn view(s: &State, cx: &mut Cx<State>) -> El {
             } else {
                 col().key(format!("scroll-{}-{}-{}", s.old, s.new, s.filter as usize)).w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::default()).child(list)
             })
-    });
-    // Always wrapped, so the page is the same element whether the calendar is open or not.
-    let screen = col().w_full().h_full().child(page);
-    match &s.picker {
-        Some(picker) => screen
-            // Catches the press outside that closes the dropdown, without dimming the page.
-            .child(el().key("range-backdrop").anchored_backdrop("range").w_full().h_full()
-                .on_press(|s: &mut State| s.picker = None))
-            .child(range_dropdown(s, picker)),
-        None => screen,
-    }
+    })
 }

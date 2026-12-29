@@ -30,7 +30,7 @@ The banner is an illustration. The screenshots show the app on a made-up home fo
 | 🟦 **Treemap** | Folders sized by what they hold now, marked ▲ or ▼ when they changed |
 | 📂 **Several folders** | Home plus any folder you add |
 | 🧹 **Cleanup** | Move a folder to the trash, list the trash, empty it |
-| 🖱️ **Right-click menu** | On macOS, on any folder in the list or treemap: open, show in Finder, Quick Look, copy the path, move to the trash |
+| 🖱️ **Right-click menu** | On any folder in the list or treemap: look inside, open, show in its folder, copy the path, move to the trash |
 | ♻️ **Hints** | Marks caches and build folders that can be made again |
 | 🔔 **Alerts** | Desktop notification on 5 GB growth in about a day, under 10% free, or full within 7 days; each at most once a day |
 | 📌 **Tray or menu bar icon** | Free space, last scan, open the window, scan now |
@@ -77,7 +77,7 @@ Both are also listed under System Settings › General › Login Items.
 
 ### Linux
 
-At run time the app calls `gio`, `xdg-open`, `zenity`, `notify-send`, `du` and `df`.
+At run time the app calls `gio`, `xdg-open`, `notify-send`, `du` and `df`.
 
 ```bash
 git clone https://github.com/2tsoftwareapp/disk-timeline.git

@@ -1,60 +1,111 @@
-//! The right-click menu of a folder, the same in the list and the treemap.
+//! The right-click menu of a folder, drawn by the app so it is the same on every system.
 
-use rune::{El, PopupItem, PopupMenu, Tx};
+use rune::{Cx, El, Transition, Tx, col, el, row, text};
+use rune::tok::{radius, type_};
 use crate::state::State;
-use crate::theme::size;
+use crate::theme::{accent, danger, size, theme, tween};
 
-/// Adds the menu to a row or tile. Linux has no system menu to open, and keeps the buttons in the row.
+const WIDTH: f32 = 220.0;
+const ITEM_H: f32 = 28.0;
+const LINE_H: f32 = 9.0;
+const PAD: f32 = 5.0;
+
+/// The open menu.
+pub(crate) struct Menu {
+    /// None is the row of files directly in the folder on screen.
+    pub(crate) dir: Option<i64>,
+    /// Where the pointer was, in window points.
+    pub(crate) at: (f32, f32),
+    /// "Move to Trash" was pressed once.
+    pub(crate) sure: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Item {
+    Inside,
+    Open,
+    Reveal,
+    Copy,
+    Trash,
+}
+
+/// Adds the menu to a row or tile.
 pub(crate) fn with_menu(target: El, dir: Option<i64>) -> El {
-    if !rune::popup_menu_supported() {
-        return target;
-    }
-    target.on_secondary_press(move |s: &mut State, at, tx: &mut Tx| {
-        if let Some(menu) = s.index(dir).and_then(|i| folder_menu(s, i)) {
-            tx.popup_menu(menu, at, move |s: &mut State, picked, tx| {
-                // The rows may have changed while the menu was open.
-                if let (Some(picked), Some(i)) = (picked, s.index(dir)) {
-                    pick(s, i, picked, tx);
-                }
-            });
-        }
+    target.on_secondary_press(move |s: &mut State, at, _| {
+        s.menu = s.index(dir).filter(|&i| s.present(i)).map(|_| Menu { dir, at: (at.x, at.y), sure: false });
     })
 }
 
-/// None for a folder that is no longer there to act on.
-pub(crate) fn folder_menu(s: &State, i: usize) -> Option<PopupMenu> {
-    let change = &s.items[i].change;
-    if !s.present(i) {
-        return None;
-    }
-    let mut menu = PopupMenu::new();
-    if change.dir.is_some() {
-        menu = menu.item(PopupItem::new("inside", "Look Inside")).separator();
-    }
-    menu = menu
-        .item(PopupItem::new("open", "Open"))
-        .item(PopupItem::new("reveal", "Show in Finder"))
-        .item(PopupItem::new("look", "Quick Look"))
-        .item(PopupItem::new("copy", "Copy Path"));
-    if change.dir.is_some() {
-        // A menu of its own, so that moving a folder still takes two deliberate steps.
-        let sure = PopupItem::new("trash", format!("Move “{}” ({})", change.name, size(change.new))).destructive(true);
-        menu = menu.separator().submenu("Move to Trash", PopupMenu::new().item(sure));
-    }
-    Some(menu)
+/// The groups of the menu, with a line between them. Empty for a folder that is no longer there.
+pub(crate) fn groups(s: &State, dir: Option<i64>) -> Vec<Vec<Item>> {
+    let Some(i) = s.index(dir).filter(|&i| s.present(i)) else { return Vec::new() };
+    let about = vec![Item::Open, Item::Reveal, Item::Copy];
+    if s.items[i].change.dir.is_some() { vec![vec![Item::Inside], about, vec![Item::Trash]] } else { vec![about] }
 }
 
-pub(crate) fn pick(s: &mut State, i: usize, picked: &str, tx: &mut Tx) {
-    match picked {
-        "inside" => s.open_dir(i),
-        "open" => s.show(i),
-        "reveal" => s.error = tx.reveal_path(s.path(i)).err().map(|e| e.to_string()),
-        "look" => s.error = tx.quick_look_path(s.path(i)).err().map(|e| e.to_string()),
-        "copy" => tx.copy(s.path(i).to_string_lossy()),
-        "trash" => {
-            s.confirm = s.items[i].change.dir;
+pub(crate) fn pick(s: &mut State, item: Item, tx: &mut Tx) {
+    let Some(menu) = &mut s.menu else { return };
+    if item == Item::Trash && !menu.sure {
+        menu.sure = true;
+        return;
+    }
+    let dir = menu.dir;
+    s.menu = None;
+    // The rows may have changed while the menu was open.
+    let Some(i) = s.index(dir) else { return };
+    match item {
+        Item::Inside => s.open_dir(i),
+        Item::Open => s.show(i),
+        Item::Reveal => s.error = tx.reveal_path(s.path(i)).err().map(|e| e.to_string()),
+        Item::Copy => tx.copy(s.path(i).to_string_lossy()),
+        Item::Trash => {
+            s.confirm = dir;
             s.trash(i);
         }
-        _ => {}
     }
+}
+
+/// None while no menu is open.
+pub(crate) fn folder_menu(s: &State, cx: &Cx<State>) -> Option<El> {
+    let menu = s.menu.as_ref()?;
+    let groups = groups(s, menu.dir);
+    let change = &s.items[s.index(menu.dir)?].change;
+    let t = theme();
+    let items: usize = groups.iter().map(Vec::len).sum();
+    let h = items as f32 * ITEM_H + groups.len().checked_sub(1)? as f32 * LINE_H + 2.0 * PAD;
+    let (w_window, h_window) = cx.window_size();
+    // Stays inside the window next to its right and bottom edges.
+    let x = menu.at.0.min(w_window - WIDTH - 8.0).max(8.0);
+    let y = menu.at.1.min(h_window - h - 8.0).max(8.0);
+    let mut list = col().key("folder-menu").role("menu").label(change.name.clone()).absolute(x, y).w(WIDTH).h(h).padding(PAD)
+        .radius(radius::MD).fill(t.control_off).border(1.0, t.card_border).shadow(8.0, 30.0, t.shadow)
+        .focus_group()
+        .modal(true, |s: &mut State| s.menu = None)
+        .transition(Transition::asymmetric(Transition::opacity(), Transition::none())).transition_motion(tween(0.1), tween(0.1));
+    for (g, group) in groups.into_iter().enumerate() {
+        if g > 0 {
+            list = list.child(row().w_full().h(LINE_H).px(8.0).center_y().child(el().w_full().h(1.0).fill(t.card_border)));
+        }
+        for item in group {
+            let (key, label) = match item {
+                Item::Inside => ("menu-inside", "Look inside".to_string()),
+                Item::Open => ("menu-open", "Open".into()),
+                Item::Reveal => ("menu-reveal", "Show in folder".into()),
+                Item::Copy => ("menu-copy", "Copy path".into()),
+                Item::Trash if menu.sure => ("menu-trash", format!("Move {} to trash?", size(change.new))),
+                Item::Trash => ("menu-trash", "Move to trash".into()),
+            };
+            let lit = if item == Item::Trash { danger() } else { accent() };
+            let asking = item == Item::Trash && menu.sure;
+            list = list.child(
+                row().key(key).role("menuitem").label(label.clone()).w_full().h(ITEM_H).px(10.0).center_y().radius(radius::SM)
+                    .fill(if asking { danger() } else { t.control_off })
+                    .hover_fill(lit).focus_fill(lit).focus_ring(0.0, 0.0, lit)
+                    .focusable(true)
+                    .on_press(move |s: &mut State, tx: &mut Tx| pick(s, item, tx))
+                    .child(text(label).font(type_::BODY).color(t.text)),
+            );
+        }
+    }
+    Some(list)
 }
