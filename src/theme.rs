@@ -5,7 +5,7 @@ use rune::tok;
 
 pub(crate) const ROW_H: f32 = 44.0;
 
-pub(crate) fn size(bytes: u64) -> String {
+pub fn size(bytes: u64) -> String {
     const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
     let (mut value, mut unit) = (bytes as f64, 0);
     while value >= 1024.0 && unit < 4 {
@@ -15,7 +15,7 @@ pub(crate) fn size(bytes: u64) -> String {
     if unit == 0 { format!("{bytes} B") } else { format!("{value:.1} {}", UNITS[unit]) }
 }
 
-pub(crate) fn signed(delta: i64) -> String {
+pub fn signed(delta: i64) -> String {
     let sign = match delta.signum() {
         1 => "+",
         -1 => "−",
@@ -29,16 +29,16 @@ pub(crate) fn tween(seconds: f32) -> Curve {
 }
 
 /// Fade and rise into place. Leaving is immediate, so nothing stale can be pressed.
-pub(crate) fn entering(el: El) -> El {
+pub fn entering(el: El) -> El {
     let enter = Transition::offset(0.0, 8.0).combined(Transition::opacity());
     el.transition(Transition::asymmetric(enter, Transition::none())).transition_motion(tween(0.18), tween(0.1))
 }
 
-pub(crate) fn accent() -> Color {
+pub fn accent() -> Color {
     Color::srgb(0x336cfa)
 }
 
-pub(crate) fn grew() -> Color {
+pub fn grew() -> Color {
     tok::accent(3, true)
 }
 
@@ -46,12 +46,12 @@ pub(crate) fn shrank() -> Color {
     tok::accent(4, true)
 }
 
-pub(crate) fn danger() -> Color {
+pub fn danger() -> Color {
     oklch(0.58, 0.2, 25.0)
 }
 
 /// Near-black surfaces, off-white text. The rest stays the library's dark theme.
-pub(crate) fn theme() -> tok::Theme {
+pub fn theme() -> tok::Theme {
     tok::Theme {
         bg: Color::srgb(0x141416),
         card: Color::srgb(0x1d1d1f),
@@ -72,7 +72,7 @@ pub(crate) fn tooltip() -> HelpLook {
 }
 
 /// The theme's own hover tint is too faint to see on a dark card.
-pub(crate) fn raised() -> Color {
+pub fn raised() -> Color {
     Color::srgb(0x36363b)
 }
 
@@ -81,7 +81,7 @@ pub(crate) const GEIST: &[u8] = include_bytes!("../assets/fonts/Geist.ttf");
 pub(crate) const HAND: &[u8] = include_bytes!("../assets/fonts/PatrickHand.ttf");
 
 /// Margin notes only: numbers and buttons stay in the plain fonts.
-pub(crate) fn hand(size: f32) -> TextStyle {
+pub fn hand(size: f32) -> TextStyle {
     TextStyle::new(size, 400.0).family(Family::Named("Patrick Hand"))
 }
 
@@ -100,7 +100,7 @@ pub(crate) const EMPTY: [&str; 7] = [
 ];
 
 /// Headings and big numbers. Inter, the built-in font, sets everything else.
-pub(crate) fn heading(size: f32) -> TextStyle {
+pub fn heading(size: f32) -> TextStyle {
     TextStyle { tracking: -size * 0.02, ..TextStyle::new(size, 600.0).family(Family::Named("Geist")) }
 }
 
@@ -111,7 +111,7 @@ pub(crate) fn heat(rank: usize) -> Color {
     Color::srgb(HEAT[rank.min(HEAT.len() - 1)])
 }
 
-pub(crate) fn delta_color(delta: i64) -> Color {
+pub fn delta_color(delta: i64) -> Color {
     match delta.signum() {
         1 => grew(),
         -1 => shrank(),

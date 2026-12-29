@@ -5,7 +5,7 @@ pub(crate) mod overview;
 
 use rune::{Waker, Tx};
 use std::collections::HashSet;
-use std::path::{MAIN_SEPARATOR_STR, PathBuf};
+use std::path::{MAIN_SEPARATOR_STR, Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
@@ -13,6 +13,7 @@ use std::sync::mpsc::{Receiver, Sender};
 use std::sync::mpsc::channel;
 use std::time::Duration;
 use std::time::Instant;
+use crate::{Addon, EDITION};
 use crate::actions;
 use crate::calendar;
 use crate::db;
@@ -35,7 +36,6 @@ pub(crate) struct Item {
     pub(crate) kind: Option<Kind>,
 }
 
-/// The three things the window can be about.
 #[derive(Default, Clone, Copy, PartialEq)]
 pub(crate) enum Page {
     /// What changed between two scans.
@@ -45,6 +45,7 @@ pub(crate) enum Page {
     Files,
     /// Every watched folder at once.
     Overview,
+    Addon,
 }
 
 #[derive(Default, Clone, Copy, PartialEq)]
@@ -102,7 +103,8 @@ impl Picker {
 }
 
 #[derive(Default)]
-pub(crate) struct State {
+pub struct State {
+    pub(crate) addon: Option<Box<dyn Addon>>,
     pub(crate) db_path: PathBuf,
     pub(crate) root: PathBuf,
     pub(crate) home: PathBuf,
@@ -193,11 +195,67 @@ pub(crate) struct State {
 const INTRO: f32 = 0.7;
 
 impl State {
+    pub fn db_path(&self) -> &Path {
+        &self.db_path
+    }
+
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    pub fn home(&self) -> &Path {
+        &self.home
+    }
+
+    pub fn scans(&self) -> &[db::Scan] {
+        &self.scans
+    }
+
+    /// An addon on its own page over a database that exists, for the tests of another edition.
+    #[doc(hidden)]
+    pub fn for_test(db_path: PathBuf, root: PathBuf, addon: Box<dyn Addon>) -> State {
+        let mut s = State { addon: Some(addon), db_path, home: root.clone(), root, ..State::default() };
+        s.waker = Some(Arc::new(|| {}));
+        s.reload();
+        s.set_page(Page::Addon);
+        s
+    }
+
+    pub fn set_error(&mut self, error: Option<String>) {
+        self.error = error;
+    }
+
+    pub fn addon<T: Addon>(&mut self, f: impl FnOnce(&mut T, &mut State)) {
+        self.with_addon(|addon, app| {
+            if let Some(addon) = (addon as &mut dyn std::any::Any).downcast_mut::<T>() {
+                f(addon, app);
+            }
+        });
+    }
+
+    fn with_addon(&mut self, f: impl FnOnce(&mut dyn Addon, &mut State)) {
+        if let Some(mut addon) = self.addon.take() {
+            f(addon.as_mut(), self);
+            self.addon = Some(addon);
+        }
+    }
+
+    fn open_addon(&mut self) {
+        if self.page == Page::Addon {
+            self.with_addon(|addon, app| {
+                if let Some(waker) = &app.waker {
+                    addon.open(app, waker);
+                }
+            });
+        }
+    }
+
     pub(crate) fn load() -> Self {
         let root = std::env::var_os("DISK_TIMELINE_ROOT").map(PathBuf::from).unwrap_or_else(disk::home);
         let root = disk::canonical(&root).unwrap_or(root);
         let db_path = db::default_path();
-        let mut s = State { db_path, home: root.clone(), root, ..State::default() };
+        let addon = EDITION.get().and_then(|edition| edition.addon).map(|make| make());
+        let mut s = State { addon, db_path, home: root.clone(), root, ..State::default() };
         let roots = db::roots(&s.db_path, &s.home);
         s.reload();
         match roots {
@@ -240,6 +298,7 @@ impl State {
     /// Takes in whatever background work finished. True when the page has to be drawn again.
     pub(crate) fn poll(&mut self, tx: &mut Tx) -> bool {
         let mut changed = self.poll_overview();
+        self.with_addon(|addon, app| changed |= addon.poll(app));
         if !self.fonted {
             self.fonted = true;
             tx.add_font(GEIST);
@@ -471,6 +530,7 @@ impl State {
                     self.trail.extend(top.map(|id| (id, root)));
                 }
                 self.refresh();
+                self.open_addon();
             }
             Err(e) => self.error = Some(e.to_string()),
         }

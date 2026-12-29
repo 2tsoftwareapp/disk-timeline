@@ -72,7 +72,7 @@ impl State {
         match self.page {
             Page::Changes => self.view == View::List && self.loose || self.view == View::Hot && self.hot_files,
             Page::Files => self.files.tab == Tab::Largest,
-            Page::Overview => false,
+            Page::Overview | Page::Addon => false,
         }
     }
 

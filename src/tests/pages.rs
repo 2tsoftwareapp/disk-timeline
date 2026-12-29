@@ -43,6 +43,78 @@ fn row_of(s: &State, name: &str) -> String {
     format!("file-{}-{name}", file.dir)
 }
 
+fn tabs(rt: &Runtime<State>) -> Vec<String> {
+    rt.elements().into_iter()
+        .filter(|e| e.key.as_deref().is_some_and(|key| key.starts_with("page-")))
+        .filter_map(|e| e.label)
+        .collect()
+}
+
+#[test]
+fn the_free_edition_has_three_pages() {
+    let edition = Edition::default();
+    assert_eq!(edition.title, "Disk Timeline");
+    assert!(edition.addon.is_none());
+    assert_eq!(tabs(&small_window(State::default())), ["Changes", "Files", "Overview"]);
+}
+
+#[derive(Default)]
+struct Extra {
+    opened: Vec<(PathBuf, usize)>,
+    pressed: bool,
+}
+
+impl Addon for Extra {
+    fn tab(&self) -> &'static str {
+        "Extra"
+    }
+
+    fn open(&mut self, app: &State, _: &rune::Waker) {
+        self.opened.push((app.root().to_owned(), app.scans().len()));
+    }
+
+    fn poll(&mut self, _: &State) -> bool {
+        std::mem::take(&mut self.pressed)
+    }
+
+    fn view(&self, _: &State) -> rune::El {
+        widgets::quiet("extra-button", "Press", |s| s.addon::<Self>(|extra, app| {
+            extra.pressed = true;
+            app.set_error(Some(format!("Opens: {}", extra.opened.len())));
+        }))
+    }
+}
+
+#[test]
+fn the_addon_gets_its_page_and_its_presses() {
+    let dir = db::tests::Temp::new("addon");
+    let mut rt = small_window(State {
+        db_path: dir.0.join("data/db.sqlite"),
+        root: dir.0.clone(),
+        addon: Some(Box::new(Extra::default())),
+        waker: Some(std::sync::Arc::new(|| {})),
+        fonted: true,
+        ..State::default()
+    });
+    assert_eq!(tabs(&rt), ["Changes", "Files", "Overview", "Extra"]);
+    assert!(rt.find("extra-button").is_none());
+    press(&mut rt, "page-addon");
+    press(&mut rt, "extra-button");
+    assert_eq!(rt.state.error.as_deref(), Some("Opens: 1"));
+    assert!(rt.state.poll(&mut Tx::default()));
+    assert!(!rt.state.poll(&mut Tx::default()));
+
+    let root = dir.0.join("root");
+    rt.state.switch_root(root.clone());
+    db::record(rt.state.db_path(), &root, &mut |_| {}).unwrap();
+    rt.state.reload();
+    rt.state.set_page(Page::Changes);
+    rt.state.switch_root(dir.0.clone());
+    let mut opened = Vec::new();
+    rt.state.addon::<Extra>(|extra, _| opened = std::mem::take(&mut extra.opened));
+    assert_eq!(opened, [(dir.0.clone(), 0), (root.clone(), 0), (root, 1)]);
+}
+
 #[test]
 fn a_file_is_trashed_on_the_second_press_only() {
     let (mut rt, dir) = pages("file-trash");

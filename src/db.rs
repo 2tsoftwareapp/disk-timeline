@@ -27,13 +27,13 @@ pub struct Scan {
 
 impl Scan {
     /// The local time of day, as `HH:MM`.
-    pub fn time(&self) -> &str {
+    pub(crate) fn time(&self) -> &str {
         self.when.split_once(' ').map_or("", |(_, time)| time)
     }
 }
 
 #[derive(Clone)]
-pub struct Change {
+pub(crate) struct Change {
     /// None for the files directly in the directory.
     pub dir: Option<i64>,
     pub name: String,
@@ -48,7 +48,7 @@ impl Change {
     }
 }
 
-pub fn default_path() -> PathBuf {
+pub(crate) fn default_path() -> PathBuf {
     if let Some(path) = std::env::var_os("DISK_TIMELINE_DB") {
         return path.into();
     }
@@ -56,7 +56,7 @@ pub fn default_path() -> PathBuf {
 }
 
 /// The folders to watch: home, then the ones added by hand, kept one per line beside the database.
-pub fn roots(db_path: &Path, home: &Path) -> std::io::Result<Vec<PathBuf>> {
+pub(crate) fn roots(db_path: &Path, home: &Path) -> std::io::Result<Vec<PathBuf>> {
     let mut roots = vec![home.to_path_buf()];
     match std::fs::read_to_string(db_path.with_file_name("roots")) {
         Ok(list) => roots.extend(list.lines().filter(|l| !l.is_empty()).map(PathBuf::from).filter(|r| r != home)),
@@ -67,7 +67,7 @@ pub fn roots(db_path: &Path, home: &Path) -> std::io::Result<Vec<PathBuf>> {
 }
 
 /// `roots` as returned by `roots`: home comes first and is not written.
-pub fn save_roots(db_path: &Path, roots: &[PathBuf]) -> std::io::Result<()> {
+pub(crate) fn save_roots(db_path: &Path, roots: &[PathBuf]) -> std::io::Result<()> {
     if let Some(dir) = db_path.parent() {
         std::fs::create_dir_all(dir)?;
     }
@@ -103,7 +103,7 @@ pub fn open(path: &Path) -> std::result::Result<Connection, Box<dyn std::error::
 }
 
 /// Scans `root` and stores the result. The ignored folders and the database's own directory are left out.
-pub fn record(
+pub(crate) fn record(
     db_path: &Path,
     root: &Path,
     progress: &mut dyn FnMut(u64),
@@ -164,7 +164,7 @@ pub(crate) fn save(db: &mut Connection, tree: &Tree, taken: i64, ignored: &[Path
 }
 
 /// Below this a directory is folded into its parent once its scan is a month old.
-pub const SMALL: i64 = 1 << 20;
+pub(crate) const SMALL: i64 = 1 << 20;
 
 /// Keeps every scan of the current day, the last one of each day for 30 days, then the last one of each week.
 fn prune(db: &Connection, root: &str, now: i64) -> Result<()> {
@@ -209,14 +209,14 @@ fn prune(db: &Connection, root: &str, now: i64) -> Result<()> {
 }
 
 /// Oldest first, only the scans of `root`.
-pub fn scans(db: &Connection, root: &str) -> Result<Vec<Scan>> {
+pub(crate) fn scans(db: &Connection, root: &str) -> Result<Vec<Scan>> {
     db.prepare("SELECT id, strftime('%d/%m %H:%M', taken, 'unixepoch', 'localtime'), total, taken, strftime('%Y-%m-%d', taken, 'unixepoch', 'localtime'), avail, file_floor IS NOT NULL FROM scans WHERE root = ?1 ORDER BY id")?
         .query_map([root], |r| Ok(Scan { id: r.get(0)?, when: r.get(1)?, total: r.get::<_, i64>(2)? as u64, level: r.get::<_, i64>(2)? as u64, taken: r.get(3)?, day: r.get(4)?, avail: r.get::<_, Option<i64>>(5)?.map(|a| a as u64), detailed: r.get(6)? }))?
         .collect()
 }
 
 /// The scans of `root` with their levels worked out.
-pub fn levelled(db: &Connection, root: &str) -> Result<Vec<Scan>> {
+pub(crate) fn levelled(db: &Connection, root: &str) -> Result<Vec<Scan>> {
     let mut scans = scans(db, root)?;
     let ruled: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM scans WHERE root = ?1 AND ignored != '')", [root], |r| r.get(0))?;
     if let (true, Some(top)) = (ruled, root_dir(db, root)?) {
@@ -228,12 +228,12 @@ pub fn levelled(db: &Connection, root: &str) -> Result<Vec<Scan>> {
     Ok(scans)
 }
 
-pub fn root_dir(db: &Connection, root: &str) -> Result<Option<i64>> {
+pub(crate) fn root_dir(db: &Connection, root: &str) -> Result<Option<i64>> {
     db.query_row("SELECT id FROM dirs WHERE parent = 0 AND name = ?1", [root], |r| r.get(0)).optional()
 }
 
 /// The totals of two scans, counting only what both of them measured, and whether that left something out.
-pub fn totals(db: &Connection, old: i64, new: i64) -> Result<(u64, u64, bool)> {
+pub(crate) fn totals(db: &Connection, old: i64, new: i64) -> Result<(u64, u64, bool)> {
     let of = |id: i64| db.query_row("SELECT total, IFNULL((SELECT id FROM dirs WHERE parent = 0 AND name = root), 0) FROM scans WHERE id = ?1", [id], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)));
     let ((a, top), (b, _)) = (of(old)?, of(new)?);
     let left = LeftOut::between(db, old, new)?;
@@ -243,18 +243,18 @@ pub fn totals(db: &Connection, old: i64, new: i64) -> Result<(u64, u64, bool)> {
 
 /// True when the scan is a month older than the latest one of its folder, so its small folders are
 /// kept inside their parent's own files (see `prune`).
-pub fn folded(db: &Connection, scan: i64) -> Result<bool> {
+pub(crate) fn folded(db: &Connection, scan: i64) -> Result<bool> {
     db.query_row("SELECT taken < (SELECT max(taken) FROM scans WHERE root = o.root) - 30 * 86400 FROM scans o WHERE id = ?1", [scan], |r| r.get(0))
 }
 
-pub fn own(db: &Connection, scan: i64, dir: i64) -> Result<u64> {
+pub(crate) fn own(db: &Connection, scan: i64, dir: i64) -> Result<u64> {
     let own: Option<i64> =
         db.query_row("SELECT own FROM sizes WHERE scan = ?1 AND dir = ?2", [scan, dir], |r| r.get(0)).optional()?;
     Ok(own.unwrap_or(0) as u64)
 }
 
 /// Bytes of the folders right below `dir` that a folded scan would not list.
-pub fn small_folders(db: &Connection, dir: i64, old: i64, new: i64) -> Result<u64> {
+pub(crate) fn small_folders(db: &Connection, dir: i64, old: i64, new: i64) -> Result<u64> {
     db.query_row(
         "SELECT IFNULL(sum(b.total), 0) FROM dirs d CROSS JOIN sizes b ON b.scan = ?3 AND b.dir = d.id
          WHERE d.parent = ?1 AND b.total < ?4 AND NOT EXISTS(SELECT 1 FROM sizes a WHERE a.scan = ?2 AND a.dir = d.id)",
@@ -265,7 +265,7 @@ pub fn small_folders(db: &Connection, dir: i64, old: i64, new: i64) -> Result<u6
 }
 
 /// The direct children of `dir` plus its own files, biggest growth first.
-pub fn changes(db: &Connection, dir: i64, old: i64, new: i64) -> Result<Vec<Change>> {
+pub(crate) fn changes(db: &Connection, dir: i64, old: i64, new: i64) -> Result<Vec<Change>> {
     let mut rows: Vec<Change> = db
         .prepare(
             "SELECT d.id, d.name, IFNULL(a.total, 0), IFNULL(b.total, 0), IFNULL(a.partial, 0) OR IFNULL(b.partial, 0)
@@ -308,7 +308,7 @@ pub fn changes(db: &Connection, dir: i64, old: i64, new: i64) -> Result<Vec<Chan
 }
 
 /// A directory where growth sits, wherever it is in the tree.
-pub struct Hot {
+pub(crate) struct Hot {
     /// From just below the root down to the directory; empty for the root itself.
     pub chain: Vec<(i64, String)>,
     /// Growth not already counted by a listed directory further down.
@@ -322,7 +322,7 @@ const HOT_ROWS: usize = 50;
 
 /// The places that grew between two scans, biggest first. No byte is counted twice: a directory
 /// is listed only for what its listed descendants do not explain. `total` is the root's growth.
-pub fn growth(db: &Connection, old: i64, new: i64, total: i64) -> Result<Vec<Hot>> {
+pub(crate) fn growth(db: &Connection, old: i64, new: i64, total: i64) -> Result<Vec<Hot>> {
     let floor = HOT_FLOOR.max(total / HOT_ROWS as i64);
     // A child is always inserted after its parent, so descending ids visit children first.
     let left = LeftOut::between(db, old, new)?;
@@ -375,7 +375,7 @@ pub fn growth(db: &Connection, old: i64, new: i64, total: i64) -> Result<Vec<Hot
 }
 
 #[derive(Debug, PartialEq)]
-pub enum Forecast {
+pub(crate) enum Forecast {
     /// Only this many days have a free-space reading.
     Waiting(usize),
     NotFilling,
@@ -383,10 +383,10 @@ pub enum Forecast {
     Days(u64),
 }
 
-pub const FORECAST_DAYS: usize = 7;
+pub(crate) const FORECAST_DAYS: usize = 7;
 
 /// A straight line through the free space of the last scan of each day, over the last 30 days.
-pub fn forecast(scans: &[Scan], free: u64) -> Forecast {
+pub(crate) fn forecast(scans: &[Scan], free: u64) -> Forecast {
     let since = scans.last().map_or(0, |s| s.taken - 30 * 86400);
     let mut days: Vec<(&str, f64, f64)> = Vec::new();
     for scan in scans.iter().filter(|s| s.taken >= since) {
@@ -409,7 +409,7 @@ pub fn forecast(scans: &[Scan], free: u64) -> Forecast {
 }
 
 /// The newest scan old enough to stand for "a day ago", for a scan taken at `now`.
-pub fn day_before(scans: &[Scan], now: i64) -> Option<&Scan> {
+pub(crate) fn day_before(scans: &[Scan], now: i64) -> Option<&Scan> {
     scans.iter().rev().find(|s| s.taken <= now - 20 * 3600)
 }
 

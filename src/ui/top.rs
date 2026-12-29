@@ -9,6 +9,10 @@ use crate::theme::{entering, theme};
 use crate::widgets::{icon_button, quiet, revealing, segmented};
 
 pub(crate) fn tabs(s: &State) -> El {
+    let mut pages = vec![("page-changes", "Changes"), ("page-files", "Files"), ("page-overview", "Overview")];
+    if let Some(addon) = &s.addon {
+        pages.push(("page-addon", addon.tab()));
+    }
     // The same room on both sides keeps the pages in the middle of the window.
     let side = || row().grow(1.0).min_w(0.0);
     row().key("top").w_full().center_y()
@@ -17,8 +21,8 @@ pub(crate) fn tabs(s: &State) -> El {
             "page",
             96.0,
             (!s.show_trash).then_some(s.page as usize),
-            &[("page-changes", "Changes"), ("page-files", "Files"), ("page-overview", "Overview")],
-            |s, i| s.set_page([Page::Changes, Page::Files, Page::Overview][i]),
+            &pages,
+            |s, i| s.set_page([Page::Changes, Page::Files, Page::Overview, Page::Addon][i]),
         ))
         .child(side().justify_end().child(icon_button("settings", "Settings", &icons::SLIDERS, |s| s.settings_open = true)))
 }

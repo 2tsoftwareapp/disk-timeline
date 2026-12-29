@@ -46,7 +46,7 @@ pub(crate) fn waiting(s: &State, title: &str, hint: String) -> El {
         .child(row().w_full().justify_center().child(text(hint).font(hand(18.0)).color(t.text_secondary)))
 }
 
-pub(crate) fn view(s: &State, cx: &mut Cx<State>) -> El {
+pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     // The defaults differ by system: macOS draws its own tooltips and picks the focus colour.
     cx.help_look(tooltip());
     cx.focus_ring(2.0, 1.0, accent());
@@ -101,6 +101,7 @@ fn page(s: &State, cx: &mut Cx<State>) -> El {
     match s.page {
         Page::Files => return page.children(files_page(s)),
         Page::Overview => return page.child(overview(s)),
+        Page::Addon => return page.child(s.addon.as_ref().expect("addon page without an addon").view(s)),
         Page::Changes => {}
     }
     if s.scans.len() < 2 {

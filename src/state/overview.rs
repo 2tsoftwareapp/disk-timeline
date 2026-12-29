@@ -97,6 +97,7 @@ impl State {
         self.picker = None;
         self.export_open = false;
         self.refresh();
+        self.open_addon();
     }
 
     /// Reads every watched folder's history, too slow for the frame that opens the page.

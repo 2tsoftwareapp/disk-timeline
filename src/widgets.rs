@@ -16,7 +16,7 @@ pub(crate) fn pressable(el: El) -> El {
     el.focusable(true).press_scale(0.96).press_motion(tween(0.1), tween(0.14)).hover_motion(tween(0.12), tween(0.16))
 }
 
-pub(crate) fn button(key: &str, label: &str, fill: Color, hover: Color, action: impl Fn(&mut State) + 'static) -> El {
+pub fn button(key: &str, label: &str, fill: Color, hover: Color, action: impl Fn(&mut State) + 'static) -> El {
     let t = theme();
     pressable(row().key(key.to_string()).role("button").label(label.to_string()))
         .h(26.0).px(10.0).center_y().justify_center().radius(radius::SM).fill(fill).hover_fill(hover)
@@ -24,12 +24,12 @@ pub(crate) fn button(key: &str, label: &str, fill: Color, hover: Color, action: 
         .child(text(label.to_string()).font(type_::LABEL).color(t.text))
 }
 
-pub(crate) fn quiet(key: &str, label: &str, action: impl Fn(&mut State) + 'static) -> El {
+pub fn quiet(key: &str, label: &str, action: impl Fn(&mut State) + 'static) -> El {
     button(key, label, theme().control_off, raised(), action)
 }
 
 /// A square button that shows an icon; `name` is its tooltip and accessible label.
-pub(crate) fn icon_button(key: &str, name: &str, glyph: &'static Icon, action: impl Fn(&mut State) + 'static) -> El {
+pub fn icon_button(key: &str, name: &str, glyph: &'static Icon, action: impl Fn(&mut State) + 'static) -> El {
     let t = theme();
     pressable(row().key(key.to_string()).role("button").label(name.to_string()))
         .help(name.to_string()).size(30.0, 26.0).center_y().justify_center().radius(radius::SM)
@@ -45,7 +45,7 @@ fn one_line(name: &str) -> String {
 
 /// `name` for a button, which is as wide as its words. Keeps both ends: names that start the same
 /// often differ at the end.
-pub(crate) fn shorten(name: &str, most: usize) -> String {
+pub fn shorten(name: &str, most: usize) -> String {
     let name = one_line(name);
     let count = name.chars().count();
     if count <= most {
@@ -58,7 +58,7 @@ pub(crate) fn shorten(name: &str, most: usize) -> String {
 }
 
 /// `path` as it is written in a list, from "~" where it is in the home folder.
-pub(crate) fn tilde(path: &Path, home: &Path) -> String {
+pub fn tilde(path: &Path, home: &Path) -> String {
     match path.strip_prefix(home) {
         Ok(rest) if rest.as_os_str().is_empty() => "~".into(),
         Ok(rest) => format!("~{MAIN_SEPARATOR_STR}{}", rest.display()),
@@ -67,7 +67,7 @@ pub(crate) fn tilde(path: &Path, home: &Path) -> String {
 }
 
 /// A name or path that gives way in the middle: its end is the extension or the folder itself.
-pub(crate) fn squeezed(words: String, tail: usize) -> El {
+pub fn squeezed(words: String, tail: usize) -> El {
     text(one_line(&words)).truncate_middle_with(rune::MiddleTruncate::tail(tail))
 }
 
@@ -76,11 +76,11 @@ fn reveal(s: &mut State, path: &Path, tx: &mut Tx) {
     s.error = tx.reveal_path(path).err().map(|e| e.to_string());
 }
 
-pub(crate) fn reveal_icon(key: &str, name: &str, glyph: &'static Icon, path: PathBuf) -> El {
+pub fn reveal_icon(key: &str, name: &str, glyph: &'static Icon, path: PathBuf) -> El {
     icon_button(key, name, glyph, |_| {}).on_press(move |s: &mut State, tx: &mut Tx| reveal(s, &path, tx))
 }
 
-pub(crate) fn revealing(key: &str, path: PathBuf) -> El {
+pub fn revealing(key: &str, path: PathBuf) -> El {
     quiet(key, "Show in folder", |_| {}).on_press(move |s: &mut State, tx: &mut Tx| reveal(s, &path, tx))
 }
 
@@ -114,13 +114,13 @@ pub(crate) fn segmented(
     track.child(segments)
 }
 
-pub(crate) fn card() -> El {
+pub fn card() -> El {
     let t = theme();
     col().w_full().radius(14.0).fill(t.card).border(1.0, t.card_border).shadow(2.0, 10.0, t.shadow_soft)
 }
 
 /// Centres one element on its own line.
-pub(crate) fn centred(el: El) -> El {
+pub fn centred(el: El) -> El {
     row().w_full().justify_center().child(el)
 }
 
