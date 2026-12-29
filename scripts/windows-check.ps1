@@ -42,12 +42,6 @@ Write-Host $csv
 Assert ($csv -match 'node_modules') 'the export names what grew'
 Assert ($csv -notmatch '\\\\\?\\') 'paths read as people write them'
 
-foreach ($scene in 'plain', 'map', 'hot', 'choose', 'guide', 'files', 'types', 'history', 'overview', 'settings', 'menu') {
-    $extra = if ($scene -eq 'plain') { @() } else { '--scene', $scene }
-    & $app --snap "$out\$scene.png" --at 2 --size 960x760 @extra 2>&1 | Out-Host
-    Assert (Test-Path "$out\$scene.png") "a picture of $scene"
-}
-
 $window = Start-Process $app -PassThru
 Start-Sleep 12
 $window.Refresh()

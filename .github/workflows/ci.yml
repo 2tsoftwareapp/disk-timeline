@@ -20,6 +20,7 @@ jobs:
         # The app needs macOS 15 for its trash tool.
         os: [ubuntu-latest, macos-15, windows-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - name: System libraries
@@ -30,14 +31,29 @@ jobs:
       - run: rustup toolchain install stable --profile minimal --component clippy
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --locked
-      - run: cargo clippy --locked --all-targets
+      - if: '!cancelled()'
+        run: cargo clippy --locked --all-targets
 
       # These change the account they run in.
-      - if: runner.os == 'Windows'
+      - if: runner.os == 'Windows' && !cancelled()
         run: cargo test --locked -- --ignored --test-threads=1
+      - name: Pictures of the main screens
+        if: runner.os == 'Windows' && !cancelled()
+        timeout-minutes: 15
+        run: |
+          cargo build --locked
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          scripts\windows-pictures.ps1
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Windows' && !cancelled()
+        with:
+          name: windows-pictures
+          path: target/pictures
+          if-no-files-found: ignore
 
   windows-setup:
     runs-on: windows-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install stable --profile minimal
@@ -50,6 +66,7 @@ jobs:
           & $iscc /Q scripts\windows-setup.iss
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Install, scan, open and uninstall
+        timeout-minutes: 5
         run: scripts\windows-check.ps1
       - uses: actions/upload-artifact@v4
         if: '!cancelled()'

@@ -292,7 +292,12 @@ mod tests {
     fn odd_names_survive_every_format() {
         let t = Temp::new("export");
         let (root, db_path) = (t.0.join("root"), t.0.join("data/db.sqlite"));
-        let odd = "a, \"b\"\n<c> & \\d";
+        // Windows allows none of the harder ones, but a comma and an ampersand, and its paths hold backslashes.
+        let (odd, json, html) = if cfg!(windows) {
+            ("a, 'b' & d", r"a, 'b' & d\\big", "&amp;")
+        } else {
+            ("a, \"b\"\n<c> & \\d", r#"a, \"b\"\u000a<c> & \\d/big"#, "&lt;c&gt; &amp;")
+        };
         file(&root.join("still/x"), 4096);
         record(&db_path, &root, &mut |_| {}).unwrap();
         file(&root.join(odd).join("big"), 2 << 20);
@@ -305,11 +310,11 @@ mod tests {
         let path = root.join(odd).to_string_lossy().into_owned();
         let folder = rows.iter().find(|r| r[0] == "folder" && r[1] == path).expect("the folder reads back");
         assert!(folder[4].parse::<i64>().unwrap() >= 2 << 20);
-        assert!(rows.iter().any(|r| r[0] == "file" && r[1] == format!("{path}/big")));
+        assert!(rows.iter().any(|r| r[0] == "file" && r[1] == format!("{path}{MAIN_SEPARATOR_STR}big")));
         assert!(rows.iter().all(|r| r.len() == 5 && !r[1].ends_with("still")), "only what changed");
-        assert!(text(Format::Json).contains(r#"a, \"b\"\u000a<c> & \\d/big"#));
+        assert!(text(Format::Json).contains(json));
         let page = text(Format::Html);
-        assert!(page.contains("&lt;c&gt; &amp;") && !page.contains("<c>"));
+        assert!(page.contains(html) && !page.contains("<c>"));
 
         let pair = (scans[0].id, scans[1].id);
         let first = write(&db_path, &root, pair, Format::Json, &t.0).unwrap();
