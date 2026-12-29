@@ -21,10 +21,24 @@ const AT_LOGIN: &str = "start at login";
 
 /// Opens the window, or with `hidden` only the icon.
 pub fn run(spec: AppSpec<State>, hidden: bool) {
-    let app = App::new(spec);
     if rune::is_headless() {
-        return app.run();
+        return App::new(spec).run();
     }
+    #[cfg(windows)]
+    let app = match crate::windows_api::work_area() {
+        Ok((area, scale)) => {
+            let (size, position) = fit(spec.size, area, scale);
+            let app = App::new(AppSpec { size, ..spec });
+            app.handle().set_position(position);
+            app
+        }
+        Err(e) => {
+            eprintln!("disk-timeline: screen size: {e}");
+            App::new(spec)
+        }
+    };
+    #[cfg(not(windows))]
+    let app = App::new(spec);
     let lock = match claim_icon() {
         Ok(Some(lock)) => lock,
         // The icon is already there, which is all a hidden start is for.
@@ -53,6 +67,18 @@ pub fn run(spec: AppSpec<State>, hidden: bool) {
     });
     app.run();
     drop(lock);
+}
+
+/// A window of `size` points made to fit the free part of the screen, and where it is in the middle of it.
+/// Windows itself opens windows ever further down, under the taskbar on a laptop.
+#[cfg(windows)]
+fn fit(size: (f32, f32), [left, top, width, height]: [i32; 4], scale: f32) -> ((f32, f32), (i32, i32)) {
+    // The title bar and the borders, in points.
+    const FRAME: (f32, f32) = (16.0, 40.0);
+    let free = (width as f32 / scale - FRAME.0, height as f32 / scale - FRAME.1);
+    let size = (size.0.min(free.0), size.1.min(free.1));
+    let middle = |start: i32, free: f32, size: f32| start + ((free - size) / 2.0 * scale) as i32;
+    (size, (middle(left, free.0, size.0), middle(top, free.1, size.1)))
 }
 
 /// Started by the login agent: hands over to a normal launch of the app, then ends.
@@ -251,5 +277,16 @@ mod tests {
         };
         assert_eq!(find(menu(&[], None, [false; 2])), Some(("Scan now".into(), true)));
         assert_eq!(find(menu(&[], Some("Scanning 42%"), [false; 2])), Some(("Scanning 42%".into(), false)));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_window_fits_above_the_taskbar() {
+        // 1920 x 1080 with room to spare.
+        assert_eq!(super::fit((960.0, 760.0), [0, 0, 1920, 1032], 1.0), ((960.0, 760.0), (472, 116)));
+        // The same screen at 150%, as on many laptops.
+        assert_eq!(super::fit((960.0, 760.0), [0, 0, 1920, 1008], 1.5), ((960.0, 632.0), (228, 0)));
+        // A taskbar on the left.
+        assert_eq!(super::fit((960.0, 760.0), [60, 0, 1306, 768], 1.0), ((960.0, 728.0), (225, 0)));
     }
 }

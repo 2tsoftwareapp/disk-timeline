@@ -48,6 +48,13 @@ $window.Refresh()
 Assert (-not $window.HasExited) 'the window stays open'
 Assert ($window.MainWindowTitle -eq 'Disk Timeline') "the window has its title, not '$($window.MainWindowTitle)'"
 Capture 'window'
+Add-Type 'using System; using System.Runtime.InteropServices; public struct Box { public int L, T, R, B; }
+public static class Native { [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out Box box); }'
+$box = [Box]::new()
+[Native]::GetWindowRect($window.MainWindowHandle, [ref]$box) | Out-Null
+$free = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+# The borders are invisible and reach a few pixels outside.
+Assert ($box.L -ge -8 -and $box.T -ge 0 -and $box.R -le $free.Right + 8 -and $box.B -le $free.Bottom + 8) "the window is inside the screen: $($box.L), $($box.T) to $($box.R), $($box.B) of $free"
 $window.CloseMainWindow() | Out-Null
 Start-Sleep 3
 $window.Refresh()

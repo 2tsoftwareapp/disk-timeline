@@ -12,7 +12,7 @@ ksni = { version = "0.4", default-features = false, features = ["blocking", "zru
 
 [target.'cfg(windows)'.dependencies]
 rune-notify = { git = "https://github.com/anomalyco/rune", rev = "61f4afda9cee2f3f47291b8aff297e8607adfb8b" }
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_UI_Shell"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_UI_HiDpi", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 [target.'cfg(windows)'.build-dependencies]
 winresource = "0.1"

@@ -8,16 +8,18 @@ use std::os::windows::ffi::OsStrExt;
 use std::os::windows::io::AsRawHandle;
 use std::path::{Path, PathBuf};
 use std::ptr::{null, null_mut};
-use windows_sys::Win32::Foundation::ERROR_NO_MORE_FILES;
+use windows_sys::Win32::Foundation::{ERROR_NO_MORE_FILES, RECT};
 use windows_sys::Win32::Storage::FileSystem::{
     BY_HANDLE_FILE_INFORMATION, FILE_STANDARD_INFO, FileIdBothDirectoryInfo, FileStandardInfo, GetDiskFreeSpaceExW, GetDriveTypeW,
     GetFileInformationByHandle, GetFileInformationByHandleEx, GetLogicalDrives,
 };
 use windows_sys::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole};
+use windows_sys::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForSystem, SetProcessDpiAwarenessContext};
 use windows_sys::Win32::UI::Shell::{
     FO_DELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_SILENT, FOF_WANTNUKEWARNING, SHERB_NOCONFIRMATION, SHERB_NOPROGRESSUI,
     SHERB_NOSOUND, SHEmptyRecycleBinW, SHFILEOPSTRUCTW, SHFileOperationW, SHQUERYRBINFO, SHQueryRecycleBinW,
 };
+use windows_sys::Win32::UI::WindowsAndMessaging::{SPI_GETWORKAREA, SystemParametersInfoW};
 
 fn wide(path: &Path) -> Vec<u16> {
     path.as_os_str().encode_wide().chain([0]).collect()
@@ -120,6 +122,21 @@ pub fn empty_recycle_bins() -> std::result::Result<(), String> {
     // SAFETY: no window and no path are both allowed.
     let done = unsafe { SHEmptyRecycleBinW(null_mut(), null(), SHERB_NOCONFIRMATION | SHERB_NOPROGRESSUI | SHERB_NOSOUND) };
     if done >= 0 { Ok(()) } else { Err(format!("the Recycle Bin was not emptied: {}", Error::from_raw_os_error(done))) }
+}
+
+/// The main screen without its taskbar, as left, top, width and height in pixels, and how many pixels a point takes.
+pub fn work_area() -> Result<([i32; 4], f32)> {
+    let mut area = RECT::default();
+    // SAFETY: the first takes a constant, and fails harmlessly where this is already set. Without it Windows answers
+    // in points on a scaled screen. The second writes one RECT, which `area` is.
+    let ok = unsafe {
+        SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        SystemParametersInfoW(SPI_GETWORKAREA, 0, (&raw mut area).cast(), 0)
+    };
+    check(ok)?;
+    // SAFETY: takes nothing.
+    let scale = unsafe { GetDpiForSystem() } as f32 / 96.0;
+    Ok(([area.left, area.top, area.right - area.left, area.bottom - area.top], scale))
 }
 
 /// Lets a command print to the terminal it was typed in, which Windows does not give an app with windows.

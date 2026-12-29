@@ -14,21 +14,25 @@ function Fill($path, $mb) {
 }
 function Scan { & $app scan $root | Out-Host; if ($LASTEXITCODE) { throw 'the scan failed' } }
 
-Fill "$root\Projects\web\node_modules\bundle.js" 40
-Fill "$root\Videos\holiday.mp4" 60
-Fill "$root\Documents\report, final.pdf" 5
-Scan
-Fill "$root\Projects\web\node_modules\cache.bin" 120
-Fill "$root\Downloads\installer.iso" 80
-Scan
-
 $failed = @()
-foreach ($scene in 'plain', 'map', 'hot', 'choose', 'guide', 'files', 'types', 'history', 'overview', 'settings', 'menu') {
+function Picture($scene) {
     $arguments = "--snap `"$out\$scene.png`" --at 2 --size 960x760"
     if ($scene -ne 'plain') { $arguments += " --scene $scene" }
     $run = Start-Process $app $arguments -PassThru -RedirectStandardError "$out\$scene.log"
     if (-not $run.WaitForExit(60000)) { $run.Kill() }
     if (Test-Path "$out\$scene.png") { Write-Host "ok  $scene" }
-    else { $failed += $scene; Write-Host "Failed: $scene"; Get-Content "$out\$scene.log" | Out-Host }
+    else { $script:failed += $scene; Write-Host "Failed: $scene"; Get-Content "$out\$scene.log" | Out-Host }
 }
+
+Fill "$root\Projects\web\node_modules\bundle.js" 40
+Fill "$root\Videos\holiday.mp4" 60
+Fill "$root\Documents\report, final.pdf" 5
+Scan
+# Gone once there are two scans to compare.
+Picture 'guide'
+Fill "$root\Projects\web\node_modules\cache.bin" 120
+Fill "$root\Downloads\installer.iso" 80
+Scan
+foreach ($scene in 'plain', 'map', 'hot', 'choose', 'files', 'types', 'history', 'overview', 'settings', 'menu') { Picture $scene }
+
 if ($failed) { throw "No picture of: $($failed -join ', ')" }
