@@ -62,16 +62,22 @@ pub(crate) fn summary(s: &State) -> El {
     };
     // Both ends often round to the same figure, which then only needs saying once.
     let totals = if size(old) == size(new) { size(new) } else { format!("{} → {}", size(old), size(new)) };
+    let number = |bytes: i64| text(signed(bytes)).font(heading(52.0)).color(delta_color(total)).nowrap();
+    // The final figure holds the width while the one on screen counts up, or the notes would shake.
+    let counter = row().key("number")
+        .child(number(total).opacity(0.0))
+        .child(row().absolute(0.0, 0.0).w_full().justify_center().child(number((total as f64 * s.progress() as f64) as i64)));
     let mut hero = col().key("summary").w_full().gap(4.0)
-        .child(row().w_full().gap(12.0).center_y()
-            // Both sides take the same room, so the number stays in the middle, and what they hold
-            // keeps to the number however wide the window is.
-            .child(row().grow(1.0).min_w(0.0).justify_end().child(gauge(s)))
-            .child(col().w(320.0).gap(2.0)
-                .child(centred(text(format!("{verb} · total {totals}")).font(type_::LABEL).color(t.text_secondary)))
-                .child(centred(text(signed((total as f64 * s.progress() as f64) as i64)).font(heading(52.0)).color(delta_color(total))))
-                .child(centred(sketch(&UNDERLINE, 220.0, 16.0, delta_color(total), pen(s)))))
-            .child(row().grow(1.0).min_w(0.0).child(margin_note(s, total))))
+        .child(col().w_full().gap(2.0)
+            .child(centred(text(format!("{verb} · total {totals}")).font(type_::LABEL).color(t.text_secondary)))
+            // Only the number stands between the two sides, so what they hold sits right against it
+            // however long the number or wide the window is. Both take the same room, which keeps
+            // the number in the middle.
+            .child(row().w_full().gap(16.0).center_y()
+                .child(row().grow(1.0).min_w(0.0).justify_end().child(gauge(s)))
+                .child(counter)
+                .child(row().grow(1.0).min_w(0.0).child(margin_note(s, total))))
+            .child(centred(sketch(&UNDERLINE, 220.0, 16.0, delta_color(total), pen(s)))))
         .child(centred(range_button(s)));
     if let Some(days) = s.short {
         let note = format!("Less than {days} days of data, comparing from the oldest scan.");

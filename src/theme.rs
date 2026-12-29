@@ -87,7 +87,7 @@ pub(crate) fn hand(size: f32) -> TextStyle {
 
 pub(crate) const UNDERLINE: [&str; 2] = ["M6 8 C 60 2 130 11 214 4", "M40 13 C 90 9 140 13 186 10"];
 
-pub(crate) const ARROW: [&str; 2] = ["M46 20 C 34 30 18 26 6 10", "M4 20 L6 9 L17 12"];
+pub(crate) const ARROW: [&str; 2] = ["M47 26 C 38 14 22 10 5 13", "M14 5 L4 13 L15 20"];
 
 pub(crate) const EMPTY: [&str; 7] = [
     "M12 24 C 12 18 15 16 20 16 L44 15 L54 26 L101 25 C 108 25 111 29 110 35 L107 77 C 107 82 104 84 99 83 L21 85 C 15 85 12 82 12 76 Z",
