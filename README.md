@@ -7,16 +7,25 @@
 </p>
 
 <p align="center">
-  <img alt="Linux" src="https://img.shields.io/badge/platform-Linux-338ced">
+  <img alt="macOS and Linux" src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux-338ced">
+  <a href="https://github.com/2tsoftwareapp/disk-timeline/actions/workflows/ci.yml"><img alt="Tests" src="https://github.com/2tsoftwareapp/disk-timeline/actions/workflows/ci.yml/badge.svg"></a>
   <img alt="Rust" src="https://img.shields.io/badge/Rust-2024-e76624">
   <img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-0aac23">
 </p>
 
-Disk usage tools show what takes up space now. **Disk Timeline shows what grew.** It records folder sizes on a schedule and compares any two scans.
+Disk usage tools show what takes up space now. **Disk Timeline shows what grew.** It records the size of every folder on a schedule and compares any two scans. It runs on macOS and Linux, and nothing leaves your machine. [Website](https://2tsoftwareapp.github.io/disk-timeline/)
 
 | List | Treemap |
 |---|---|
 | ![The list of folders ranked by growth](assets/screenshots/list.png) | ![The treemap of folder sizes](assets/screenshots/treemap.png) |
+
+| History of one folder | Files not modified for months |
+|---|---|
+| ![A line chart of the size of Library from 14 November to 27 December](assets/screenshots/history.png) | ![Large files not modified in 6 months](assets/screenshots/files.png) |
+
+| Overview | Picking two days |
+|---|---|
+| ![Watched folders and the ones that grew unusually](assets/screenshots/overview.png) | ![A calendar that marks the days the disk grew or shrank](assets/screenshots/calendar.png) |
 
 The banner is an illustration. The screenshots show the app on a made-up home folder.
 
@@ -45,7 +54,7 @@ The banner is an illustration. The screenshots show the app on a made-up home fo
 
 ```mermaid
 flowchart LR
-    T["systemd timer<br/>daily"] --> S["disk-timeline scan"]
+    T["Daily timer<br/>launchd or systemd"] --> S["disk-timeline scan"]
     B["Scan now button"] --> S
     S --> D[("SQLite history")]
     D --> U["Changes · Files · Overview"]
@@ -119,6 +128,10 @@ sed "s|@HOME@|$HOME|" assets/disk-timeline-tray.desktop > ~/.config/autostart/di
 
 The daily scan runs at idle CPU and disk priority.
 
+## Update
+
+Pull, then build again the same way. On macOS, quit the app first, from its menu bar icon too. History from older versions keeps working. Scans made before files were recorded can still be compared by folder; the app says so where it has no file details.
+
 ## Source
 
 | Path | What is in it |
@@ -142,19 +155,47 @@ disk-timeline tray       # stay in the panel
 disk-timeline export --format csv [DIR]   # latest two scans as csv, json or html
 ```
 
-The first comparison needs two scans.
+`export` prints to the terminal, so send it to a file: `disk-timeline export --format html > report.html`. On macOS the command is `~/Applications/"Disk Timeline.app"/Contents/MacOS/disk-timeline`.
+
+In the window:
+
+- **Changes** compares two scans. Pick the days at the top, press a folder to go into it, and switch between List, Treemap, Biggest growth and History. The button at the end of that row saves the comparison in your Downloads folder.
+- **Files** lists the largest files, the space per file type, and duplicates. The search for duplicates reads file contents, so it runs only when you press it. The last copy of a file cannot be deleted from there.
+- **Overview** shows every watched folder, and the ones that gained over 1 GB in a day when they usually do not.
+- **Settings**, top right, holds the alert limits and the folders left out of scans.
+
+The first comparison needs two scans, the forecast 7 days of scans, and unusual growth 14.
 
 ## Data
 
-History is kept in `~/.local/share/disk-timeline/db.sqlite` (override with `DISK_TIMELINE_DB`). Nothing is sent over the network. Beside it are `roots` (watched folders), `ignore` (folders left out of scans) and `settings` (alert limits).
+History is kept in `~/.local/share/disk-timeline/db.sqlite` (override with `DISK_TIMELINE_DB`). Nothing is sent over the network. The app keeps three small text files beside it, which you can also edit:
+
+| File | What it holds |
+|---|---|
+| `roots` | Folders watched besides your home folder, one path per line |
+| `ignore` | Folders left out of scans, one full path per line. Leaving one out does not count as freed space |
+| `settings` | Alert limits: `growth_gb = 5`, `free_percent = 10`, `full_days = 7` |
+
+Old scans are thinned out:
 
 - Today: every scan.
 - Last 30 days: the last scan of each day.
 - Older: the last scan of each week, with folders under 1 MB folded into their parent.
 
+A scan of 32,000 folders, with 7,700 files of 1 MB or more, added 1.2 MB to the history.
+
 ## Careful
 
 **Emptying the trash deletes files permanently**, on every disk. The app asks twice.
+
+## Development
+
+```bash
+cargo test --locked
+cargo clippy --locked --all-targets
+```
+
+Both run on GitHub for Linux and macOS on every push to `main` and every pull request. The tests drive the real window without showing it, and use folders of their own. [PLAN.md](PLAN.md) says what was built, what was measured and what is still open.
 
 ## Built with
 

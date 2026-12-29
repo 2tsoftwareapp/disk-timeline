@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Disk Timeline: see what grew on your disk</title>
-<meta name="description" content="A Mac and Linux app that records folder sizes and shows what grew between two scans. Open source, offline.">
+<meta name="description" content="A Mac and Linux app that records folder sizes and shows which folders and files grew between two scans. Open source, offline.">
 <meta name="theme-color" content="#edf0f7">
 <link rel="icon" href="assets/icons/disk-timeline.png">
 <meta property="og:title" content="Disk Timeline: see what grew">
@@ -115,10 +115,14 @@ footer a:focus-visible{outline-color:#fff;outline-offset:-6px}
 </div>
 
 <section class="views" id="views" aria-label="Views">
-  <article class="view wide" style="--c:var(--violet)"><h2>What grew?</h2><p>Every folder, ranked by how much it gained between two scans. Open one to go deeper.</p><img src="assets/screenshots/list.png" width="960" height="760" loading="lazy" alt="Folders ranked by growth, with Videos first at +120 MB"></article>
-  <article class="view" style="--c:var(--plum)"><h2>Since when?</h2><p>Compare with yesterday, a week ago, a month ago, or any two days you pick.</p><img class="near" src="assets/screenshots/calendar.png" width="960" height="760" loading="lazy" alt="A calendar with 17 to 29 December selected"></article>
+  <article class="view wide" style="--c:var(--violet)"><h2>What grew?</h2><p>Every folder, ranked by how much it gained between two scans. Open one to go deeper.</p><img src="assets/screenshots/list.png" width="960" height="760" loading="lazy" alt="Folders ranked by growth, with Library first at +12.5 GB"></article>
+  <article class="view" style="--c:var(--plum)"><h2>Since when?</h2><p>Compare with yesterday, a week ago, a month ago, or any two days you pick.</p><img class="near" src="assets/screenshots/calendar.png" width="960" height="760" loading="lazy" alt="A calendar that marks the days the disk grew or shrank"></article>
   <article class="view" style="--c:var(--gold)"><h2>Where exactly?</h2><p>The folders where the new bytes really sit, at any depth. No byte is counted twice.</p><img src="assets/screenshots/growth.png" width="960" height="760" loading="lazy" alt="The biggest growth across all folder levels"></article>
   <article class="view wide" style="--c:var(--blue)"><h2>What holds the most?</h2><p>A map of the disk as it is now. Each folder is drawn to size and marked if it grew or shrank.</p><img src="assets/screenshots/treemap.png" width="960" height="760" loading="lazy" alt="A treemap of folders sized by what they hold"></article>
+  <article class="view wide" style="--c:var(--green)"><h2>How did it get here?</h2><p>The size of any folder over time, by day, week or month. Press a point to compare it with today.</p><img src="assets/screenshots/history.png" width="960" height="760" loading="lazy" alt="A line chart of one folder growing from 37 GB to 64 GB in six weeks"></article>
+  <article class="view" style="--c:var(--brick)"><h2>What is just lying around?</h2><p>The largest files, and the ones nobody has changed for 3, 6 or 12 months.</p><img class="near" src="assets/screenshots/files.png" width="960" height="760" loading="lazy" alt="Large files not modified in 6 months"></article>
+  <article class="view" style="--c:var(--violet)"><h2>Which kind of file?</h2><p>Space per file type, and how each one changed. Small files count too.</p><img src="assets/screenshots/types.png" width="960" height="760" loading="lazy" alt="File types ranked by the space they take"></article>
+  <article class="view wide" style="--c:var(--plum)"><h2>Is that normal?</h2><p>All your watched folders on one page, with those that grew far more in a day than they usually do.</p><img src="assets/screenshots/overview.png" width="960" height="540" loading="lazy" alt="Two watched folders, and a list of folders with unusual growth"></article>
 </section>
 <p class="fine">Screenshots show a made-up home folder.</p>
 
@@ -126,11 +130,15 @@ footer a:focus-visible{outline-color:#fff;outline-offset:-6px}
   <h2>It keeps count while you do other things.</h2>
   <dl>
     <div><dt>Scans every day</dt><dd>About once a day in the background, at low CPU and disk priority. You turn it on once.</dd></div>
-    <div><dt>Warns you early</dt><dd>You get a notification after 5 GB of growth in about a day, under 10% free, or when the disk could be full within 7 days.</dd></div>
+    <div><dt>Warns you early</dt><dd>You get a notification after 5 GB of growth in about a day, under 10% free, or when the disk could be full within 7 days. You can change all three limits.</dd></div>
     <div><dt>Estimates when it fills up</dt><dd>After 7 days of scans, it works out how long the free space will last.</dd></div>
     <div><dt>Stays in the menu bar or tray</dt><dd>Free space and the last scan, with the window closed. Start a scan from there.</dd></div>
     <div><dt>Deletes nothing by surprise</dt><dd>Folders go to the trash after a second press. Emptying the trash also asks twice.</dd></div>
     <div><dt>Spots what you can rebuild</dt><dd>Tagged caches, node_modules and Rust target folders are marked, so you know what is safe to clear.</dd></div>
+    <div><dt>Names the files</dt><dd>See which files of 1 MB or more are new, gone, larger or smaller. The rest is one line, so the numbers add up.</dd></div>
+    <div><dt>Finds duplicates</dt><dd>Compares contents, only when you ask. It never offers to delete the last copy.</dd></div>
+    <div><dt>Skips what you leave out</dt><dd>Right-click a folder to keep it out of scans. That does not show up as freed space.</dd></div>
+    <div><dt>Saves a report</dt><dd>Export a comparison as a web page, CSV or JSON, from the window or the command line.</dd></div>
   </dl>
 </section>
 
@@ -166,7 +174,7 @@ mkdir -p ~/.local/share/applications
 sed "s|@HOME@|$HOME|" assets/disk-timeline.desktop > ~/.local/share/applications/disk-timeline.desktop</pre></div>
       <div class="step"><header><span>4. Tray icon at login (GNOME needs the AppIndicator extension)</span><button type="button">Copy</button></header><pre>mkdir -p ~/.config/autostart
 sed "s|@HOME@|$HOME|" assets/disk-timeline-tray.desktop > ~/.config/autostart/disk-timeline-tray.desktop</pre></div>
-      <p class="needs">At run time it calls gio, xdg-open, zenity, notify-send, du and df.</p>
+      <p class="needs">At run time it calls gio, xdg-open, notify-send, du and df.</p>
     </div>
   </div>
 </section>
@@ -177,16 +185,16 @@ sed "s|@HOME@|$HOME|" assets/disk-timeline-tray.desktop > ~/.config/autostart/di
     <div><dt>Does it send anything over the network?</dt><dd>No. The history is a SQLite file in ~/.local/share/disk-timeline.</dd></div>
     <div><dt>Which systems does it run on?</dt><dd>macOS 15 or later, and Linux. There is no Windows version.</dd></div>
     <div><dt>When do I see the first comparison?</dt><dd>After two scans. Press “Scan now” twice, or wait for the daily scan.</dd></div>
-    <div><dt>Will the daily scan slow my machine down?</dt><dd>It runs at low CPU and disk priority. On Linux, memory is also capped at 1 GB.</dd></div>
+    <div><dt>Will the daily scan slow my machine down?</dt><dd>It runs at low CPU and disk priority, and never reads what is inside your files. On Linux, memory is also capped at 1 GB.</dd></div>
     <div><dt>Why does it ask for Full Disk Access on a Mac?</dt><dd>macOS hides protected folders and the Trash from apps until you allow it. Without access, a scan misses those folders, so the daily scan waits until you turn it on.</dd></div>
-    <div><dt>How long is history kept?</dt><dd>Old scans are thinned: all of today, one a day for 30 days, then one a week.</dd></div>
+    <div><dt>How long is history kept?</dt><dd>Old scans are thinned: all of today, one a day for 30 days, then one a week. A scan of 32,000 folders added 1.2 MB.</dd></div>
   </dl>
 </section>
 </main>
 
 <footer>
   <a style="--c:var(--violet)" href="https://github.com/2tsoftwareapp/disk-timeline">Source code on GitHub</a>
-  <a style="--c:var(--green)" href="https://github.com/2tsoftwareapp/disk-timeline/blob/main/PLAN.md">Roadmap</a>
+  <a style="--c:var(--green)" href="https://github.com/2tsoftwareapp/disk-timeline/blob/main/PLAN.md">What is built and what is next</a>
   <p style="--c:var(--brick)">MIT license</p>
 </footer>
 

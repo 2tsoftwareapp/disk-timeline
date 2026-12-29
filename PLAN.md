@@ -6,7 +6,7 @@ Written 2026-12-29 against commit 45c8b77. All phases are implemented since; the
 
 | Phase | State |
 |---|---|
-| 0. CI | Workflow written, for Linux and macOS. It has not run on GitHub yet |
+| 0. CI | Done. Tests and clippy run on GitHub for Linux and macOS |
 | 1. File-level diff | Done |
 | 2. Growth history per folder | Done. The view is called "History" |
 | 3. Large and old files, export, ignored folders, alert settings | Done |
