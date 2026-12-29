@@ -1,0 +1,211 @@
+//! The macOS menu bar icon. It lives in the same process as the window, which can close while the icon stays:
+//! Finder treats a second process of one app as the app itself, and would bring that forward instead of the window.
+
+use crate::state::State;
+use crate::{actions, alerts, db};
+use rune::login_item::{self, LoginItemOptions};
+use rune::{App, AppHandle, AppSpec, Tray, TrayEvent, TrayIcon, TrayItem, TraySpec};
+use std::fs::File;
+use std::process::Command;
+use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
+use std::time::Duration;
+
+/// Agents inside the app bundle, written by scripts/macos-app.sh.
+const DAILY_SCAN: &str = "com.2tsoftwareapp.disk-timeline.scan.plist";
+const AT_LOGIN: &str = "com.2tsoftwareapp.disk-timeline.login.plist";
+
+/// Opens the window, or with `hidden` only the icon.
+pub fn run(spec: AppSpec<State>, hidden: bool) {
+    let app = App::new(spec);
+    if rune::is_headless() {
+        return app.run();
+    }
+    let lock = match claim_icon() {
+        Ok(Some(lock)) => lock,
+        // The icon is already there, which is all a hidden start is for.
+        Ok(None) if hidden => return,
+        Ok(None) => return app.run(),
+        Err(e) => {
+            eprintln!("disk-timeline: menu bar: {e}");
+            return app.run();
+        }
+    };
+    let app = app.keep_running().on_reopen(|s, _, _| {
+        s.catch_up();
+        // Not handled, so the window opens as usual.
+        false
+    });
+    let app = if hidden { app.windowless().accessory() } else { app };
+    let handle = app.handle();
+    std::thread::spawn(move || {
+        if let Err(e) = follow(&handle) {
+            eprintln!("disk-timeline: menu bar: {e}");
+            // Without the icon there is no way to quit a hidden app.
+            if hidden {
+                handle.quit();
+            }
+        }
+    });
+    app.run();
+    drop(lock);
+}
+
+/// Started by the login agent: hands over to a normal launch of the app, then ends.
+/// macOS stops whatever an agent started when the agent is turned off, which would close the app.
+pub fn login() -> Result<(), Box<dyn std::error::Error>> {
+    // Turning the switch on runs the agent too, and then the icon is already there.
+    if claim_icon()?.is_none() {
+        return Ok(());
+    }
+    let exe = std::env::current_exe()?;
+    let app = exe.ancestors().nth(3).filter(|p| p.extension().is_some_and(|e| e == "app")).ok_or("not inside an app bundle")?;
+    let status = Command::new("/usr/bin/open").arg("-g").arg(app).args(["--args", "tray"]).status()?;
+    if status.success() { Ok(()) } else { Err(format!("open: {status}").into()) }
+}
+
+/// Held for as long as this process shows the icon. None when another one does.
+fn claim_icon() -> std::io::Result<Option<File>> {
+    let path = db::default_path().with_file_name("menu-bar.lock");
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let file = File::create(path)?;
+    match file.try_lock() {
+        Ok(()) => Ok(Some(file)),
+        Err(std::fs::TryLockError::WouldBlock) => Ok(None),
+        Err(std::fs::TryLockError::Error(e)) => Err(e),
+    }
+}
+
+fn agent(plist: &str) -> LoginItemOptions {
+    LoginItemOptions::new().macos_agent_plist(plist)
+}
+
+/// Creates the icon and keeps it up to date until the app quits.
+fn follow(app: &AppHandle<State>) -> Result<(), String> {
+    let (wake, woken) = channel();
+    let (send, made) = channel();
+    let (events, started) = (app.clone(), wake.clone());
+    app.update(move |s, _| {
+        s.scan_started = Some(started);
+        let spec = TraySpec::new("disk-timeline", "Disk Timeline", icon()).tooltip("Disk Timeline").menu_on_primary_click(true);
+        // AppKit makes icons on the main thread only, which is where this runs.
+        let _ = send.send(Tray::new(spec, move |event| {
+            if let TrayEvent::Menu(id) = event {
+                pick(&events, &wake, &id);
+            }
+        }));
+    });
+    let tray = made.recv().map_err(|e| e.to_string())?.map_err(|e| format!("{e:?}"))?;
+    let db_path = db::default_path();
+    loop {
+        let (lines, low) = alerts::status(&db_path);
+        let free = actions::disk_space(&db::home()).map_or(String::new(), |(free, _)| format!("{} GB", free >> 30));
+        let agents = [DAILY_SCAN, AT_LOGIN].map(|plist| login_item::status_with(&agent(plist)).is_enabled());
+        // Between two looks at the disk, follow a running scan.
+        for _ in 0..30 {
+            let (send, state) = channel();
+            app.update(move |s, tx| {
+                // A closed window does not poll, and the result of its scan would wait unseen.
+                s.poll(tx);
+                let _ = send.send(s.scanning.is_some().then(|| s.scan_label()));
+            });
+            let scanning = state.recv().map_err(|e| e.to_string())?;
+            tray.set_title(match &scanning {
+                Some(label) => label.trim_start_matches("Scanning").trim_start_matches('…').trim().to_string(),
+                None if low => format!("⚠ {free}"),
+                None => free.clone(),
+            });
+            tray.set_menu(menu(&lines, scanning.as_deref(), agents));
+            let wait = Duration::from_secs(if scanning.is_some() { 2 } else { 60 });
+            match woken.recv_timeout(wait) {
+                Ok(()) | Err(RecvTimeoutError::Disconnected) => {}
+                Err(RecvTimeoutError::Timeout) if scanning.is_some() => continue,
+                Err(RecvTimeoutError::Timeout) => {}
+            }
+            break;
+        }
+    }
+}
+
+fn menu(lines: &[String], scanning: Option<&str>, [daily, login]: [bool; 2]) -> Vec<TrayItem> {
+    let mut items: Vec<TrayItem> = lines.iter().map(|line| TrayItem::action("status", line).enabled(false)).collect();
+    items.extend([
+        TrayItem::Separator,
+        TrayItem::action("open", "Open Disk Timeline"),
+        TrayItem::action("scan", scanning.unwrap_or("Scan now")).enabled(scanning.is_none()),
+        TrayItem::Separator,
+        TrayItem::check("daily", "Scan every day", daily),
+        TrayItem::check("login", "Show in menu bar at login", login),
+        TrayItem::Separator,
+        TrayItem::action("quit", "Quit Disk Timeline"),
+    ]);
+    items
+}
+
+fn pick(app: &AppHandle<State>, wake: &Sender<()>, id: &str) {
+    match id {
+        "open" => {
+            app.update(|s, _| s.catch_up());
+            app.open();
+        }
+        "scan" => app.update(|s, _| s.start_scan()),
+        "daily" => toggle(DAILY_SCAN, wake.clone()),
+        "login" => toggle(AT_LOGIN, wake.clone()),
+        "quit" => app.quit(),
+        _ => {}
+    }
+}
+
+/// Off the main thread: macOS may take a while to answer.
+fn toggle(plist: &'static str, wake: Sender<()>) {
+    std::thread::spawn(move || {
+        let agent = agent(plist);
+        let on = !login_item::status_with(&agent).is_enabled();
+        let problem = match login_item::set_enabled_with(on, &agent) {
+            Ok(status) if status.is_enabled() == on => None,
+            // Turned off by hand in System Settings, which only the person can undo.
+            Ok(_) => login_item::open_settings().err().map(|e| format!("{e:?}")),
+            Err(e) => Some(format!("{e:?}")),
+        };
+        if let Some(e) = problem {
+            eprintln!("disk-timeline: {plist}: {e}");
+            if let Err(e) = actions::notify("Could not change the setting", &e) {
+                eprintln!("disk-timeline: {e}");
+            }
+        }
+        // Fails only when the app is quitting.
+        let _ = wake.send(());
+    });
+}
+
+/// Three growing bars. A template image, so macOS draws it to suit the menu bar.
+fn icon() -> TrayIcon {
+    const SIDE: usize = 36;
+    let mut pixels = vec![0u8; SIDE * SIDE * 4];
+    for (left, top) in [(4, 21), (14, 13), (24, 4)] {
+        for y in top..32 {
+            for x in left..left + 8 {
+                pixels[(y * SIDE + x) * 4 + 3] = 255;
+            }
+        }
+    }
+    TrayIcon::rgba(SIDE as u32, SIDE as u32, pixels).point_size(18.0, 18.0).template(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_running_scan_cannot_be_started_again() {
+        let find = |items: Vec<TrayItem>| {
+            items.into_iter().find_map(|i| match i {
+                TrayItem::Action { id, label, enabled } if id == "scan" => Some((label, enabled)),
+                _ => None,
+            })
+        };
+        assert_eq!(find(menu(&[], None, [false; 2])), Some(("Scan now".into(), true)));
+        assert_eq!(find(menu(&[], Some("Scanning 42%"), [false; 2])), Some(("Scanning 42%".into(), false)));
+    }
+}

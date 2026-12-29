@@ -7,10 +7,16 @@ mod actions;
 mod alerts;
 mod calendar;
 mod db;
+#[cfg_attr(target_os = "macos", path = "desktop/macos.rs")]
+#[cfg_attr(not(target_os = "macos"), path = "desktop/linux.rs")]
+mod desktop;
 mod icons;
+#[cfg(target_os = "macos")]
+mod menu_bar;
 mod scan;
 mod state;
 mod theme;
+#[cfg(not(target_os = "macos"))]
 mod tray;
 mod treemap;
 mod ui;
@@ -23,9 +29,22 @@ use crate::ui::view;
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().is_some_and(|a| a == "scan") {
+        if args.get(1).is_some_and(|a| a == "--due") {
+            std::process::exit(alerts::scan_due().into());
+        }
         std::process::exit(alerts::scan(args.get(1)).into());
     }
-    if args.first().is_some_and(|a| a == "tray") {
+    let tray = args.first().is_some_and(|a| a == "tray");
+    #[cfg(target_os = "macos")]
+    if args.first().is_some_and(|a| a == "login") {
+        if let Err(e) = menu_bar::login() {
+            eprintln!("disk-timeline: login: {e}");
+            std::process::exit(1);
+        }
+        return;
+    }
+    #[cfg(not(target_os = "macos"))]
+    if tray {
         if let Err(e) = tray::run() {
             eprintln!("disk-timeline: tray: {e}");
             std::process::exit(1);
@@ -34,7 +53,7 @@ fn main() {
     }
     // Matches disk-timeline.desktop, so the panel and dock show the logo for this window.
     rune::set_app_id("disk-timeline");
-    rune::run(AppSpec::<State> {
+    let spec = AppSpec::<State> {
         // Narrower than this and the two notes crowd the number.
         min_size: Some((820.0, 600.0)),
         setup: Some(State::setup),
@@ -42,7 +61,11 @@ fn main() {
         // Headless snapshot of one level down.
         scenes: &[("drill", |s| s.open_dir(0)), ("week", |s| s.preset(7)), ("map", |s| s.view = View::Map), ("hot", |s| s.set_view(View::Hot)), ("confirm", |s| s.trash(0))],
         ..AppSpec::new("Disk Timeline", (960.0, 760.0), State::load, view)
-    });
+    };
+    #[cfg(target_os = "macos")]
+    menu_bar::run(spec, tray);
+    #[cfg(not(target_os = "macos"))]
+    rune::run(spec);
 }
 
 #[cfg(test)]
@@ -83,7 +106,7 @@ mod tests {
         press(&mut rt);
         assert!(asked.is_some(), "the first press only asks");
         assert_eq!(rt.state.confirm, None, "the second press acts");
-        assert!(rt.state.error.is_some(), "gio reports the missing directory");
+        assert!(rt.state.error.is_some(), "the trash tool reports the missing directory");
     }
 
     #[test]

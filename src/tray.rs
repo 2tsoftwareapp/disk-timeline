@@ -1,11 +1,10 @@
 //! `disk-timeline tray`: a small resident icon that shows free space and opens the window.
 
-use crate::theme::size;
-use crate::{actions, db};
+use crate::{actions, alerts, db};
 use ksni::blocking::TrayMethods;
 use ksni::menu::{MenuItem, StandardItem};
 use ksni::Icon;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Child, Command};
 use std::time::Duration;
 
@@ -75,46 +74,17 @@ impl ksni::Tray for DiskTray {
     }
 }
 
-/// One line per filesystem holding a watched folder, then the last scan of home.
-/// Also sends the low space warning, which a daily scan alone would raise too late.
-fn check(db_path: &Path) -> (Vec<String>, bool) {
-    use std::os::unix::fs::MetadataExt;
-    let home = db::home();
-    let roots = db::roots(db_path, &home).unwrap_or_else(|_| vec![home.clone()]);
-    let (mut lines, mut seen, mut low) = (Vec::new(), Vec::new(), false);
-    for root in &roots {
-        let Ok(device) = std::fs::metadata(root).map(|m| m.dev()) else { continue };
-        if seen.contains(&device) {
-            continue;
-        }
-        seen.push(device);
-        let Ok((free, total)) = actions::disk_space(root) else { continue };
-        low |= actions::nearly_full(free, total);
-        lines.push(format!("{}: {} free of {}", root.display(), size(free), size(total)));
-        if let Err(e) = actions::warn_if_nearly_full(db_path, root) {
-            eprintln!("disk-timeline: {e}");
-        }
-    }
-    let last = db::open(db_path).ok().and_then(|db| {
-        let name = home.canonicalize().ok()?.to_string_lossy().into_owned();
-        let scan = db::scans(&db, &name).ok()?.pop()?;
-        Some(format!("Last scan {}: {}", scan.when, size(scan.total)))
-    });
-    lines.push(last.unwrap_or_else(|| "Not scanned yet".into()));
-    (lines, low)
-}
-
 pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let db_path = db::default_path();
     // Read once: after a reinstall the running binary's own path no longer resolves.
     let exe = std::env::current_exe()?;
-    let (status, low) = check(&db_path);
+    let (status, low) = alerts::status(&db_path);
     let tray = DiskTray { exe, status, low, window: None };
     // At login the panel may not be up yet; wait for it instead of failing.
     let handle = tray.assume_sni_available(true).spawn()?;
     loop {
         std::thread::sleep(Duration::from_secs(60));
-        let (status, low) = check(&db_path);
+        let (status, low) = alerts::status(&db_path);
         let alive = handle.update(|t: &mut DiskTray| {
             if let Some(window) = &mut t.window {
                 if !matches!(window.try_wait(), Ok(None)) {

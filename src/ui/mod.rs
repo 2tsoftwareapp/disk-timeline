@@ -19,7 +19,7 @@ use crate::ui::list::{columns, crumbs, toolbar};
 use crate::ui::map::map;
 use crate::ui::range::range_dropdown;
 use crate::ui::trash::trash_panel;
-use crate::widgets::{card, centred, sketch};
+use crate::widgets::{card, centred, quiet, sketch};
 
 /// What to show until there are two scans to compare.
 pub(crate) fn waiting(s: &State, title: &str, hint: String) -> El {
@@ -37,6 +37,16 @@ pub(crate) fn view(s: &State, cx: &mut Cx<State>) -> El {
         page = page.child(entering(
             row().key("error").w_full().padding(10.0).radius(radius::MD).fill(danger().alpha(0.18))
                 .child(text(format!("Error: {error}")).font(type_::BODY).color(t.text)),
+        ));
+    }
+    if s.blocked {
+        page = page.child(entering(
+            row().key("blocked").w_full().padding(10.0).gap(12.0).center_y().radius(radius::MD).fill(t.card)
+                .child(col().grow(1.0).min_w(0.0).gap(2.0)
+                    .child(text("Disk Timeline needs Full Disk Access").font(type_::BODY).color(t.text))
+                    .child(text("Without it, scans miss protected folders and the Trash. Turn it on in Settings, then reopen the app.")
+                        .font(type_::LABEL).color(t.text_secondary)))
+                .child(quiet("allow", "Open Settings", State::ask_disk_access)),
         ));
     }
     if s.show_trash {

@@ -31,12 +31,7 @@ pub(crate) fn header(s: &State) -> El {
         let bytes = s.trash.iter().filter_map(|i| i.bytes).sum();
         actions = actions.child(quiet("trash-list", &format!("Trash · {}", size(bytes)), State::toggle_trash));
     }
-    let label = match s.expected {
-        _ if !scanning => "Scan now".to_string(),
-        // Against the last total, so it is an estimate and never claims to be done.
-        Some(total) if total > 0 => format!("Scanning {}%", (s.walked * 100 / total).min(99)),
-        _ => format!("Scanning… {}", size(s.walked)),
-    };
+    let label = if scanning { s.scan_label() } else { "Scan now".to_string() };
     let fill = if scanning { t.control_off } else { accent() };
     let hover = if scanning { t.control_off } else { Color::srgb(0x5286fd) };
     card().key("header").px(10.0).py(8.0).child(row().w_full().justify_between().center_y()

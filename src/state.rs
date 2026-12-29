@@ -6,14 +6,14 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
-use std::sync::mpsc::Receiver;
+use std::sync::mpsc::{Receiver, Sender};
 use std::sync::mpsc::channel;
 use std::time::Duration;
 use std::time::Instant;
 use crate::actions;
 use crate::calendar;
 use crate::db;
-use crate::theme::{GEIST, HAND};
+use crate::theme::{GEIST, HAND, size};
 
 #[derive(Clone)]
 pub(crate) struct Item {
@@ -103,6 +103,8 @@ pub(crate) struct State {
     pub(crate) items: Vec<Item>,
     pub(crate) largest: u64,
     pub(crate) error: Option<String>,
+    /// The system hides protected folders from the app until the person allows it.
+    pub(crate) blocked: bool,
     pub(crate) scanning: Option<Receiver<Result<(), String>>>,
     /// Bytes the running scan has counted, and what the last one of that folder found.
     pub(crate) progress: Arc<AtomicU64>,
@@ -124,6 +126,8 @@ pub(crate) struct State {
     /// Which rows the list keeps.
     pub(crate) filter: Filter,
     pub(crate) waker: Option<Waker>,
+    /// Told when a scan starts, so the menu bar can follow it.
+    pub(crate) scan_started: Option<Sender<()>>,
     /// The heading font has been handed to the text system.
     pub(crate) fonted: bool,
     /// When the running entrance animation began.
@@ -325,8 +329,17 @@ impl State {
     }
 
     fn measure_trash(&mut self) {
+        self.blocked = actions::disk_access_blocked(&self.home);
+        if self.blocked {
+            self.trash.clear();
+            return;
+        }
         let home = self.home.clone();
         self.measuring = Some(self.background(move || actions::trash_items(&home)));
+    }
+
+    pub(crate) fn ask_disk_access(&mut self) {
+        self.error = actions::ask_disk_access().err();
     }
 
     pub(crate) fn toggle_trash(&mut self) {
@@ -351,6 +364,16 @@ impl State {
             Some(_) => self.confirm_empty = None,
         }
         self.emptying = Some(self.background(actions::empty_trash));
+    }
+
+    /// Shows scans another process recorded since the last look, such as the scheduled one.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn catch_up(&mut self) {
+        let latest = db::open(&self.db_path).and_then(|db| Ok(db::scans(&db, &self.root.to_string_lossy())?.pop()));
+        let known = self.scans.last().map(|s| s.id);
+        if self.scanning.is_none() && latest.is_ok_and(|l| l.is_some_and(|l| Some(l.id) != known)) {
+            self.reload();
+        }
     }
 
     /// Re-reads the scan list and jumps to the latest two.
@@ -449,6 +472,15 @@ impl State {
         self.growing = Some((pair, found));
     }
 
+    /// How far the running scan is.
+    pub(crate) fn scan_label(&self) -> String {
+        match self.expected {
+            // Against the last total, so it is an estimate and never claims to be done.
+            Some(total) if total > 0 => format!("Scanning {}%", (self.walked * 100 / total).min(99)),
+            _ => format!("Scanning… {}", size(self.walked)),
+        }
+    }
+
     pub(crate) fn start_scan(&mut self) {
         if self.scanning.is_some() {
             return;
@@ -459,6 +491,7 @@ impl State {
         self.walked = 0;
         self.expected = self.scans.last().map(|s| s.total);
         self.error = None;
+        self.blocked = actions::disk_access_blocked(&self.home);
         self.scanning = Some(self.background(move || {
             db::record(&db_path, &root, &mut |bytes| {
                 progress.store(bytes, Ordering::Relaxed);
@@ -468,6 +501,10 @@ impl State {
             })
             .map_err(|e| e.to_string())
         }));
+        if let Some(started) = &self.scan_started {
+            // Nobody listens when the menu bar icon could not be made.
+            let _ = started.send(());
+        }
     }
 
     /// Compares the latest scan with the one taken closest to `days` before it.

@@ -32,7 +32,7 @@ The banner is an illustration. The screenshots show the app on a made-up home fo
 | 🧹 **Cleanup** | Move a folder to the trash, list the trash, empty it |
 | ♻️ **Hints** | Marks caches and build folders that can be made again |
 | 🔔 **Alerts** | Desktop notification on 5 GB growth in about a day, under 10% free, or full within 7 days; each at most once a day |
-| 📌 **Tray icon** | Free space, last scan, open the window, scan now |
+| 📌 **Tray or menu bar icon** | Free space, last scan, open the window, scan now |
 | 🔮 **Forecast** | Estimated days until the disk is full, after 7 days of scans |
 
 ## How it works
@@ -48,7 +48,35 @@ flowchart LR
 
 ## Install
 
-You need a recent stable Rust toolchain. At run time the app calls `gio`, `xdg-open`, `zenity`, `notify-send`, `du` and `df`.
+You need a recent stable Rust toolchain.
+
+### macOS
+
+Needs macOS 15 or later and the Xcode command line tools. Everything the app calls ships with the system.
+
+```bash
+git clone https://github.com/2tsoftwareapp/disk-timeline.git
+cd disk-timeline
+```
+
+Build `Disk Timeline.app` into `~/Applications`:
+
+```bash
+scripts/macos-app.sh
+```
+
+macOS hides protected folders and the Trash until you turn on Disk Timeline under System Settings › Privacy & Security › Full Disk Access. The app shows a button that opens that page. Without a signing certificate the permission has to be given again after each rebuild; set `CODESIGN_IDENTITY` to keep it.
+
+The menu bar icon appears with the app and stays when you close the window. Its menu has two switches, both off at first:
+
+- **Scan every day** scans in the background about once a day, with low priority. If the Mac was asleep or off, it catches up.
+- **Show in menu bar at login** starts the icon without opening a window.
+
+Both are also listed under System Settings › General › Login Items.
+
+### Linux
+
+At run time the app calls `gio`, `xdg-open`, `zenity`, `notify-send`, `du` and `df`.
 
 ```bash
 git clone https://github.com/2tsoftwareapp/disk-timeline.git
@@ -93,7 +121,8 @@ The daily scan runs at idle CPU and disk priority.
 | `src/ui/` | The page: header, headline number, calendar, list, treemap, trash |
 | `src/theme.rs`, `src/widgets.rs` | Colours, fonts, pen strokes and shared controls |
 | `src/scan.rs`, `src/db.rs` | Walking the disk and keeping history |
-| `src/alerts.rs`, `src/tray.rs` | Scheduled scan, notifications and the panel icon |
+| `src/actions.rs`, `src/desktop/` | The desktop tools the app calls, per platform |
+| `src/alerts.rs`, `src/tray.rs`, `src/menu_bar.rs` | Scheduled scan, notifications, and the panel icon on Linux and macOS |
 
 ## Use
 
