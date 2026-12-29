@@ -10,7 +10,7 @@
 
 Disk usage tools show what takes up space now. **Disk Timeline shows what grew.** It records folder sizes on a schedule and compares any two scans.
 
-The interface is in Vietnamese. The picture above is an illustration with made-up data, not a screenshot.
+The picture above is an illustration with made-up data, not a screenshot.
 
 ## Features
 

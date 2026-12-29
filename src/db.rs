@@ -212,7 +212,7 @@ pub fn changes(db: &Connection, dir: i64, old: i64, new: i64) -> Result<Vec<Chan
             .optional()?;
         Ok(own.unwrap_or(0) as u64)
     };
-    let mut files = Change { dir: None, name: "File lẻ trong thư mục này".into(), old: own(old)?, new: own(new)?, partial: false };
+    let mut files = Change { dir: None, name: "Files directly in this folder".into(), old: own(old)?, new: own(new)?, partial: false };
     // A month-old scan keeps its small folders inside its own files (see `prune`), so the newer side
     // is folded the same way, or each of them would look new.
     let folded: bool = db.query_row(
@@ -221,7 +221,7 @@ pub fn changes(db: &Connection, dir: i64, old: i64, new: i64) -> Result<Vec<Chan
         |r| r.get(0),
     )?;
     if folded {
-        files.name = "File lẻ và thư mục nhỏ".into();
+        files.name = "Loose files and small folders".into();
         rows.retain(|r| {
             let small = r.old == 0 && r.new < SMALL as u64;
             if small {

@@ -23,7 +23,7 @@ pub fn trash(path: &Path) -> Result<(), String> {
 /// Asks for a folder with the desktop's chooser. None when the person closes it.
 pub fn pick_folder() -> Result<Option<PathBuf>, String> {
     let out = Command::new("zenity")
-        .args(["--file-selection", "--directory", "--title=Chọn thư mục cần theo dõi"])
+        .args(["--file-selection", "--directory", "--title=Choose a folder to watch"])
         .output()
         .map_err(|e| format!("zenity: {e}"))?;
     match out.status.code() {
@@ -55,8 +55,8 @@ pub fn notify(title: &str, body: &str) -> Result<(), String> {
 pub fn warn_if_nearly_full(path: &Path) -> Result<(), String> {
     let (free, size) = disk_space(path)?;
     if nearly_full(free, size) {
-        let body = format!("Còn {} GB trống. Mở Disk Timeline để xem thư mục nào đang tăng.", free >> 30);
-        notify("Ổ đĩa sắp đầy", &body)?;
+        let body = format!("{} GB free. Open Disk Timeline to see which folders are growing.", free >> 30);
+        notify("Disk almost full", &body)?;
     }
     Ok(())
 }

@@ -11,7 +11,7 @@ mod scan;
 mod treemap;
 
 use rune::tok::{self, radius, type_};
-use rune::{Icon, icon};
+use rune::{Family, Icon, LineCap, Shape, canvas, icon};
 use rune::{
     Align, AppSpec, Color, Curve, Cx, Cycle, Easing, El, ScrollSpec, Side, Spring, TextStyle, Transition, Tx, Waker, col, el, oklch, row,
     text,
@@ -24,7 +24,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
-const ROW_H: f32 = 40.0;
+const ROW_H: f32 = 44.0;
 
 #[derive(Clone)]
 struct Item {
@@ -44,7 +44,7 @@ enum View {
     Hot,
 }
 
-/// The open date range dropdown. It edits a draft that only "Áp dụng" or a preset commits.
+/// The open date range dropdown. It edits a draft that only "Apply" or a preset commits.
 struct Picker {
     /// The left one of the two months on screen.
     year: i32,
@@ -105,7 +105,7 @@ struct State {
     measuring: Option<Receiver<Result<Vec<actions::TrashItem>, String>>>,
     /// The trash list takes the place of the page.
     show_trash: bool,
-    /// The last "Tăng nhiều nhất" answer and the scan pair it is for.
+    /// The last "Biggest growth" answer and the scan pair it is for.
     hot: Option<((i64, i64), Vec<Item>)>,
     /// The one being computed off the UI thread.
     growing: Option<((i64, i64), Receiver<Result<Vec<Item>, String>>)>,
@@ -115,7 +115,15 @@ struct State {
     /// Which rows the list keeps, an index into `FILTERS`.
     filter: usize,
     waker: Option<Waker>,
+    /// The heading font has been handed to the text system.
+    fonted: bool,
+    /// When the running entrance animation began.
+    intro: Option<Instant>,
+    /// The pair of scans the last entrance animation was for.
+    played: Option<(i64, i64)>,
 }
+
+const INTRO: f32 = 0.7;
 
 impl State {
     fn load() -> Self {
@@ -130,6 +138,25 @@ impl State {
             Err(e) => s.error = Some(format!("roots: {e}")),
         }
         s
+    }
+
+    /// Replays the entrance: the number counts up, the pen strokes draw, the rows fade in.
+    fn play(&mut self) {
+        let Some(wake) = self.waker.clone() else { return };
+        self.intro = Some(Instant::now());
+        std::thread::spawn(move || {
+            // A little past the end, so the last frame is the finished one.
+            for _ in 0..=(INTRO * 60.0) as u32 + 2 {
+                std::thread::sleep(Duration::from_millis(17));
+                wake();
+            }
+        });
+    }
+
+    /// How far the entrance has got, from 0 to 1, fast first.
+    fn progress(&self) -> f32 {
+        let t = self.intro.map_or(1.0, |at| (at.elapsed().as_secs_f32() / INTRO).min(1.0));
+        1.0 - (1.0 - t).powi(3)
     }
 
     fn switch_root(&mut self, root: PathBuf) {
@@ -269,6 +296,10 @@ impl State {
         self.largest = 0;
         let (Some(&(dir, _)), true) = (self.trail.last(), self.scans.len() > 1) else { return };
         let (old, new) = (self.scans[self.old].id, self.scans[self.new].id);
+        if self.played != Some((old, new)) && self.waker.is_some() {
+            self.played = Some((old, new));
+            self.play();
+        }
         let root = self.root.to_string_lossy().into_owned();
         let hot = self.view == View::Hot;
         let grew = self.scans[self.new].total as i64 - self.scans[self.old].total as i64;
@@ -489,7 +520,7 @@ fn hot_item(hot: db::Hot) -> Item {
     let names: Vec<&str> = hot.chain.iter().map(|c| c.1.as_str()).collect();
     // The middle is what can be spared: the last names say what the folder is.
     let name = match names.as_slice() {
-        [] => "Rải rác ở nhiều thư mục nhỏ".to_string(),
+        [] => "Spread over many small folders".to_string(),
         [first, _, .., parent, last] if names.join("/").chars().count() > 56 => format!("{first}/…/{parent}/{last}"),
         _ => names.join("/"),
     };
@@ -539,7 +570,7 @@ fn entering(el: El) -> El {
 }
 
 fn accent() -> Color {
-    tok::accent(0, true)
+    Color::srgb(0x336cfa)
 }
 
 fn grew() -> Color {
@@ -554,16 +585,70 @@ fn danger() -> Color {
     oklch(0.58, 0.2, 25.0)
 }
 
+/// Near-black surfaces, off-white text. The rest stays the library's dark theme.
+fn theme() -> tok::Theme {
+    tok::Theme {
+        bg: Color::srgb(0x141416),
+        card: Color::srgb(0x1d1d1f),
+        card_border: Color::WHITE.alpha(0.08),
+        text: Color::srgb(0xf5f5f7),
+        text_secondary: Color::srgb(0xa1a1a6),
+        control_track: Color::srgb(0x222225),
+        control_off: Color::srgb(0x2c2c30),
+        indicator: Color::srgb(0x3d3d43),
+        ..tok::theme(true)
+    }
+}
+
 /// The theme's own hover tint is too faint to see on a dark card.
 fn raised() -> Color {
-    oklch(0.3, 0.008, 265.0)
+    Color::srgb(0x36363b)
+}
+
+const GEIST: &[u8] = include_bytes!("../assets/fonts/Geist.ttf");
+
+const HAND: &[u8] = include_bytes!("../assets/fonts/PatrickHand.ttf");
+
+/// Margin notes only: numbers and buttons stay in the plain fonts.
+fn hand(size: f32) -> TextStyle {
+    TextStyle::new(size, 400.0).family(Family::Named("Patrick Hand"))
+}
+
+/// Pen strokes given as SVG paths, in points from the element's top left.
+fn sketch(paths: &[&str], w: f32, h: f32, color: Color, drawn: f32) -> El {
+    let shape = paths.iter().fold(Shape::new(), |shape, d| shape.stroke_svg(d, 2.0, LineCap::Round, color));
+    canvas(shape.drawn(drawn)).size(w, h)
+}
+
+const UNDERLINE: [&str; 2] = ["M6 8 C 60 2 130 11 214 4", "M40 13 C 90 9 140 13 186 10"];
+const ARROW: [&str; 2] = ["M46 20 C 34 30 18 26 6 10", "M4 20 L6 9 L17 12"];
+const EMPTY: [&str; 7] = [
+    "M12 24 C 12 18 15 16 20 16 L44 15 L54 26 L101 25 C 108 25 111 29 110 35 L107 77 C 107 82 104 84 99 83 L21 85 C 15 85 12 82 12 76 Z",
+    "M44 51 L44 56",
+    "M76 50 L76 55",
+    "M49 66 Q 60 74 71 65",
+    "M112 12 L120 4",
+    "M116 22 L126 20",
+    "M102 8 L103 0",
+];
+
+/// Headings and big numbers. Inter, the built-in font, sets everything else.
+fn heading(size: f32) -> TextStyle {
+    TextStyle { tracking: -size * 0.02, ..TextStyle::new(size, 600.0).family(Family::Named("Geist")) }
+}
+
+/// Hottest first. Rows are sorted by growth, so the colour says where a row ranks.
+const HEAT: [u32; 5] = [0xff5c5c, 0xff8a3d, 0xffb627, 0xe9d44c, 0xb9a98a];
+
+fn heat(rank: usize) -> Color {
+    Color::srgb(HEAT[rank.min(HEAT.len() - 1)])
 }
 
 fn delta_color(delta: i64) -> Color {
     match delta.signum() {
         1 => grew(),
         -1 => shrank(),
-        _ => tok::theme(true).text_secondary,
+        _ => theme().text_secondary,
     }
 }
 
@@ -572,7 +657,7 @@ fn pressable(el: El) -> El {
 }
 
 fn button(key: &str, label: &str, fill: Color, hover: Color, action: impl Fn(&mut State) + 'static) -> El {
-    let t = tok::theme(true);
+    let t = theme();
     pressable(row().key(key.to_string()).role("button").label(label.to_string()))
         .h(26.0).px(10.0).center_y().justify_center().radius(radius::SM).fill(fill).hover_fill(hover)
         .on_press(move |s: &mut State| action(s))
@@ -580,12 +665,12 @@ fn button(key: &str, label: &str, fill: Color, hover: Color, action: impl Fn(&mu
 }
 
 fn quiet(key: &str, label: &str, action: impl Fn(&mut State) + 'static) -> El {
-    button(key, label, tok::theme(true).control_off, raised(), action)
+    button(key, label, theme().control_off, raised(), action)
 }
 
 /// A square button that shows an icon; `name` is its tooltip and accessible label.
 fn icon_button(key: &str, name: &str, glyph: &'static Icon, action: impl Fn(&mut State) + 'static) -> El {
-    let t = tok::theme(true);
+    let t = theme();
     pressable(row().key(key.to_string()).role("button").label(name.to_string()))
         .help(name.to_string()).size(30.0, 26.0).center_y().justify_center().radius(radius::SM)
         .fill(t.control_off).hover_fill(raised())
@@ -601,7 +686,7 @@ fn segmented(
     options: &[(&str, &str)],
     action: impl Fn(&mut State, usize) + Copy + 'static,
 ) -> El {
-    let t = tok::theme(true);
+    let t = theme();
     let mut track = el().key(key.to_string()).size(width * options.len() as f32 + 4.0, 30.0)
         .radius(radius::MD).fill(t.control_track);
     if let Some(i) = chosen {
@@ -624,17 +709,17 @@ fn segmented(
 }
 
 fn card() -> El {
-    let t = tok::theme(true);
-    col().w_full().radius(radius::LG).fill(t.card).border(1.0, t.card_border).shadow(2.0, 10.0, t.shadow_soft)
+    let t = theme();
+    col().w_full().radius(14.0).fill(t.card).border(1.0, t.card_border).shadow(2.0, 10.0, t.shadow_soft)
 }
 
 /// Shows the range being compared; pressing it opens the calendar.
 fn range_button(s: &State) -> El {
-    let t = tok::theme(true);
+    let t = theme();
     let (old, new) = (&s.scans[s.old], &s.scans[s.new]);
-    pressable(row().key("range").role("button").label("Chọn khoảng thời gian"))
+    pressable(row().key("range").role("button").label("Choose a time range"))
         .expanded(s.picker.is_some())
-        .h(44.0).px(14.0).gap(10.0).center_y().radius(radius::MD).fill(t.control_track).border(1.0, t.card_border)
+        .h(32.0).px(12.0).gap(8.0).center_y().radius(radius::MD).fill(t.control_track).border(1.0, t.card_border)
         .hover_fill(raised())
         .on_press(State::open_picker)
         .child(icon(&icons::CALENDAR, 16.0).color(t.text_secondary))
@@ -642,37 +727,71 @@ fn range_button(s: &State) -> El {
         .child(icon(&icons::CHEVRON, 14.0).color(t.text_secondary))
 }
 
-fn summary(s: &State) -> El {
-    let t = tok::theme(true);
-    let (old, new) = (s.scans[s.old].total, s.scans[s.new].total);
-    let total = new as i64 - old as i64;
-    let mut head = col().gap(4.0)
-        .child(text(format!("Tổng dung lượng {} → {}", size(old), size(new))).font(type_::LABEL).color(t.text_secondary))
-        .child(text(signed(total)).font(TextStyle::new(28.0, 600.0)).color(delta_color(total)));
-    if let Some(days) = s.short {
-        let note = format!("Chưa đủ {days} ngày dữ liệu, đang so từ lần cũ nhất.");
-        head = head.child(text(note).font(type_::LABEL).color(t.text_secondary));
-    }
-    card().key("summary").padding(14.0).child(
-        row().w_full().justify_between().center_y()
-            .child(head)
-            .child(range_button(s)),
-    )
-    .child(timeline(s))
+/// Centres one element on its own line.
+fn centred(el: El) -> El {
+    row().w_full().justify_center().child(el)
 }
 
-const BAR_H: f32 = 36.0;
+/// The strokes start once the number is well under way.
+fn pen(s: &State) -> f32 {
+    ((s.progress() - 0.4) / 0.6).clamp(0.0, 1.0)
+}
+
+/// A note beside the number, naming where most of the growth on screen went.
+fn margin_note(s: &State, total: i64) -> El {
+    let t = theme();
+    // Below the root the rows are only part of the folder the number is about.
+    let whole = s.view == View::Hot || s.trail.len() == 1;
+    let top = s.items.iter().filter(|i| i.change.dir.is_some() && i.change.delta() > 0).max_by_key(|i| i.change.delta());
+    let Some(top) = top.filter(|_| whole && total > 0) else { return el() };
+    row().gap(4.0).center_y()
+        .child(sketch(&ARROW, 50.0, 32.0, t.text_secondary, pen(s)))
+        .child(col().w(160.0)
+            .child(text("mostly in").font(hand(17.0)).color(t.text_secondary))
+            .child(text(top.change.name.clone()).font(hand(20.0)).color(heat(0)).truncate()))
+}
+
+/// The one thing to read first: how much the folder grew, between which scans.
+fn summary(s: &State) -> El {
+    let t = theme();
+    let (old, new) = (s.scans[s.old].total, s.scans[s.new].total);
+    let total = new as i64 - old as i64;
+    let verb = match total.signum() {
+        1 => "Grew",
+        -1 => "Shrank",
+        _ => "Unchanged",
+    };
+    let mut hero = col().key("summary").w_full().gap(4.0)
+        .child(centred(text(format!("{verb} · total {} → {}", size(old), size(new))).font(type_::LABEL).color(t.text_secondary)))
+        .child(row().w_full().justify_center().center_y()
+            // As wide as the note, so the number stays in the middle.
+            .child(el().w(220.0))
+            .child(col().w(300.0)
+                .child(centred(text(signed((total as f64 * s.progress() as f64) as i64)).font(heading(48.0)).color(delta_color(total))))
+                .child(centred(sketch(&UNDERLINE, 220.0, 16.0, delta_color(total), pen(s)))))
+            .child(row().w(220.0).child(margin_note(s, total))))
+        .child(centred(range_button(s)));
+    if let Some(days) = s.short {
+        let note = format!("Less than {days} days of data, comparing from the oldest scan.");
+        hero = hero.child(centred(text(note).font(type_::LABEL).color(t.text_secondary)));
+    }
+    hero.child(timeline(s))
+}
+
+const BAR_H: f32 = 48.0;
 const TILES: usize = 40;
 
 /// One bar per scan. Pressing one compares it with the latest.
 fn timeline(s: &State) -> El {
-    let t = tok::theme(true);
+    let t = theme();
     // As many as fit across the card.
     let first = s.scans.len().saturating_sub(60);
     let shown = &s.scans[first..];
     let low = shown.iter().map(|x| x.total).min().unwrap_or(0);
     let high = shown.iter().map(|x| x.total).max().unwrap_or(0);
-    let mut bars = row().gap(3.0);
+    let mut bars = row().gap(4.0);
+    // Wide while there are few scans, so a new history does not look like a speck.
+    let w = (600.0 / shown.len().max(1) as f32 - 4.0).clamp(8.0, 32.0);
     for (i, scan) in shown.iter().enumerate().map(|(i, scan)| (i + first, scan)) {
         // Measured from the lowest, or a few GB on top of a hundred would not show.
         let share = if high > low { (scan.total - low) as f32 / (high - low) as f32 } else { 0.5 };
@@ -685,8 +804,8 @@ fn timeline(s: &State) -> El {
             raised()
         };
         let label = format!("{} · {}", scan.when, size(scan.total));
-        let mut slot = el().key(format!("scan-{}", scan.id)).size(10.0, BAR_H).help(label.clone())
-            .child(el().absolute(0.0, BAR_H - h).size(10.0, h).radius(2.0).fill(fill));
+        let mut slot = el().key(format!("scan-{}", scan.id)).size(w, BAR_H).help(label.clone())
+            .child(el().absolute(0.0, BAR_H - h).size(w, h).radius(4.0).fill(fill));
         if i + 1 < s.scans.len() {
             slot = pressable(slot.role("button").label(label))
                 .hover_brightness(1.5)
@@ -698,31 +817,33 @@ fn timeline(s: &State) -> El {
         }
         bars = bars.child(slot);
     }
-    let caption = format!("Mỗi cột một lần quét, từ {} đến {}. Bấm cột để so với lần mới nhất.", size(low), size(high));
-    col().w_full().gap(4.0).padding(8.0)
-        .child(bars)
-        .child(text(caption).font(type_::SECTION).color(t.text_secondary))
+    let caption = format!("{} – {} · click a bar to compare with the latest", size(low), size(high));
+    col().w_full().gap(4.0).padding(4.0)
+        .child(centred(bars))
+        .child(centred(text(caption).font(hand(15.0)).color(t.text_secondary)))
 }
 
 const CELL: f32 = 30.0;
 
 /// "2026-12-29" as "29/12".
+const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
 fn short_day(day: &str) -> String {
     format!("{}/{}", day.get(8..10).unwrap_or(""), day.get(5..7).unwrap_or(""))
 }
 
 fn month_grid(s: &State, picker: &Picker, year: i32, month: u32, turn: i32) -> El {
-    let t = tok::theme(true);
+    let t = theme();
     let arrow = |key: &str, glyph: &str, by: i32| {
         let slot = row().w(CELL).justify_center();
         if turn == by { slot.child(quiet(key, glyph, move |s| s.turn_month(by))) } else { slot }
     };
     let title = row().w_full().justify_between().center_y()
         .child(arrow("month-prev", "‹", -1))
-        .child(text(format!("Tháng {month}, {year}")).font(type_::TITLE).color(t.text))
+        .child(text(format!("{} {year}", MONTHS[month as usize - 1])).font(type_::TITLE).color(t.text))
         .child(arrow("month-next", "›", 1));
     let mut names = row();
-    for name in ["T2", "T3", "T4", "T5", "T6", "T7", "CN"] {
+    for name in ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"] {
         names = names.child(row().w(CELL).justify_center().child(text(name).font(type_::SECTION).color(t.text_secondary)));
     }
     let mut grid = col().gap(2.0).child(title).child(names);
@@ -771,9 +892,9 @@ fn month_grid(s: &State, picker: &Picker, year: i32, month: u32, turn: i32) -> E
 
 /// The dropdown under the range button: presets on the left, two months, then the draft.
 fn range_dropdown(s: &State, picker: &Picker) -> El {
-    let t = tok::theme(true);
+    let t = theme();
     let mut presets = col().w(96.0).gap(4.0);
-    for (days, label) in [(1, "Hôm qua"), (7, "7 ngày"), (30, "30 ngày")] {
+    for (days, label) in [(1, "Yesterday"), (7, "7 days"), (30, "30 days")] {
         let fill = if s.preset == Some(days) { t.indicator } else { t.card };
         presets = presets.child(button(&format!("days-{days}"), label, fill, raised(), move |s| {
             s.preset(days);
@@ -788,18 +909,18 @@ fn range_dropdown(s: &State, picker: &Picker) -> El {
     let ready = drafted.is_some();
     // Names the scans that will really be compared, which may be narrower than the days picked.
     let status = match drafted {
-        _ if picker.to.is_none() => format!("Từ {}: chọn ngày cuối", short_day(&picker.from)),
-        Some((old, new)) => format!("So {} → {}", s.scans[old].when, s.scans[new].when),
-        None => "Khoảng này chưa đủ 2 lần quét".to_string(),
+        _ if picker.to.is_none() => format!("From {}: pick the last day", short_day(&picker.from)),
+        Some((old, new)) => format!("Compare {} → {}", s.scans[old].when, s.scans[new].when),
+        None => "This range has fewer than 2 scans".to_string(),
     };
     let footer = row().w_full().justify_between().center_y()
         .child(text(status).font(type_::LABEL).color(t.text_secondary))
         .child(row().gap(8.0)
-            .child(quiet("calendar-cancel", "Hủy", |s| s.picker = None))
-            .child(button("calendar-apply", "Áp dụng", accent(), accent(), State::apply).opacity(if ready { 1.0 } else { 0.4 })));
+            .child(quiet("calendar-cancel", "Cancel", |s| s.picker = None))
+            .child(button("calendar-apply", "Apply", accent(), accent(), State::apply).opacity(if ready { 1.0 } else { 0.4 })));
     let enter = Transition::offset(0.0, -6.0).combined(Transition::opacity());
     row().key("calendar").anchored("range", Side::Bottom, Align::End, 6.0)
-        .padding(12.0).gap(12.0).radius(radius::LG).fill(t.card).border(1.0, t.card_border).shadow(8.0, 30.0, t.shadow)
+        .padding(12.0).gap(12.0).radius(14.0).fill(t.card).border(1.0, t.card_border).shadow(8.0, 30.0, t.shadow)
         .on_escape(|s: &mut State, _| s.picker = None)
         // Takes the presses between the controls, which would otherwise reach the backdrop and close it.
         .on_press(|_: &mut State| {})
@@ -809,14 +930,14 @@ fn range_dropdown(s: &State, picker: &Picker) -> El {
 }
 
 fn toolbar(s: &State) -> El {
-    let t = tok::theme(true);
+    let t = theme();
     let mut left = row().gap(10.0).center_y();
     if s.view == View::List {
         left = left.child(segmented(
             "filter",
             64.0,
             Some(s.filter),
-            &[("f-all", "Tất cả"), ("f-changed", "Có đổi"), ("f-grew", "Tăng"), ("f-shrank", "Giảm")],
+            &[("f-all", "All"), ("f-changed", "Changed"), ("f-grew", "Grew"), ("f-shrank", "Shrank")],
             |s, i| {
                 s.filter = i;
                 s.refresh();
@@ -826,23 +947,23 @@ fn toolbar(s: &State) -> El {
     let drawable = s.items.iter().filter(|i| i.change.new > 0).count();
     if s.view == View::Map && drawable > TILES {
         left = left.child(
-            text(format!("Vẽ {TILES} mục lớn nhất trên {drawable}.")).font(type_::LABEL).color(t.text_secondary),
+            text(format!("Showing the {TILES} largest of {drawable} items.")).font(type_::LABEL).color(t.text_secondary),
         );
     }
     if s.view == View::Map {
-        left = left.child(text("▲ tăng  ▼ giảm").font(type_::LABEL).color(t.text_secondary));
+        left = left.child(text("▲ grew  ▼ shrank").font(type_::LABEL).color(t.text_secondary));
     }
     row().w_full().justify_between().center_y().child(left).child(segmented(
         "view",
         112.0,
         Some(s.view as usize),
-        &[("view-list", "Danh sách"), ("view-map", "Treemap"), ("view-hot", "Tăng nhiều nhất")],
+        &[("view-list", "List"), ("view-map", "Treemap"), ("view-hot", "Biggest growth")],
         |s, i| s.set_view([View::List, View::Map, View::Hot][i]),
     ))
 }
 
 fn crumbs(s: &State) -> El {
-    let t = tok::theme(true);
+    let t = theme();
     let mut crumbs = row().key("crumbs").gap(2.0).center_y();
     for (depth, (_, name)) in s.trail.iter().enumerate() {
         let label = if depth == 0 && s.root == s.home { "~" } else { name };
@@ -859,21 +980,22 @@ fn crumbs(s: &State) -> El {
 }
 
 fn line(s: &State, i: usize) -> El {
-    let t = tok::theme(true);
+    let t = theme();
     let c = &s.items[i].change;
     let dir = c.dir;
     let delta = c.delta();
     let share = delta.unsigned_abs() as f32 / s.largest.max(1) as f32;
-    let color = delta_color(delta);
+    // Growers come first in the list, so a grower's row number is its rank.
+    let color = if delta > 0 { heat(i) } else { delta_color(delta) };
     let gone = dir.is_some_and(|id| s.trashed.contains(&id));
     let mut name = c.name.clone();
     if c.partial {
-        name.push_str("  ⚠ không đọc được hết");
+        name.push_str("  ⚠ not fully readable");
     }
     if gone {
-        name.push_str("  (đã chuyển vào thùng rác)");
+        name.push_str("  (moved to trash)");
     } else if s.items[i].rebuildable {
-        name.push_str("  · dựng lại được");
+        name.push_str("  · can be rebuilt");
     }
     let name_color = if gone || dir.is_none() { t.text_secondary } else { t.text };
     let open = row().key("open").grow(1.0).min_w(0.0).h(ROW_H).gap(12.0).center_y()
@@ -883,7 +1005,11 @@ fn line(s: &State, i: usize) -> El {
                 s.open_dir(i);
             }
         })
-        .child(icon(if dir.is_some() { &icons::FOLDER } else { &icons::FILE }, 14.0).color(t.text_secondary))
+        .child(row().w(20.0).justify_end().child(
+            text(if delta > 0 { (i + 1).to_string() } else { String::new() }).font(heading(13.0)).color(color),
+        ))
+        .child(icon(if dir.is_some() { &icons::FOLDER } else { &icons::FILE }, 14.0)
+            .color(if delta == 0 { t.text_secondary } else { color }))
         .child(text(name).font(type_::BODY).color(name_color).grow(1.0).min_w(0.0).truncate())
         .child(el().w(120.0).h(6.0).radius(3.0).fill(t.control_track).child(
             el().key("bar").w(120.0 * share).h(6.0).radius(3.0).fill(color).motion(Spring::new(0.35, 0.0)),
@@ -894,7 +1020,7 @@ fn line(s: &State, i: usize) -> El {
     let mut buttons = row().key("actions").w(96.0).gap(6.0).center_y().justify_end();
     // A directory only the older scan has is no longer there to act on.
     if !gone && (dir.is_none() || c.new > 0) {
-        buttons = buttons.child(icon_button("show", "Mở thư mục", &icons::OPEN, move |s| {
+        buttons = buttons.child(icon_button("show", "Open folder", &icons::OPEN, move |s| {
             if let Some(i) = s.index(dir) {
                 s.show(i);
             }
@@ -906,28 +1032,29 @@ fn line(s: &State, i: usize) -> El {
                 }
             };
             buttons = buttons.child(if s.confirm == dir {
-                button("trash", "Xóa?", danger(), danger(), trash)
+                button("trash", "Delete?", danger(), danger(), trash)
             } else {
-                icon_button("trash", "Xóa (chuyển vào thùng rác)", &icons::TRASH, trash)
+                icon_button("trash", "Delete (move to trash)", &icons::TRASH, trash)
             });
         }
     }
-    row().w_full().h(ROW_H).px(12.0).gap(8.0).center_y().radius(radius::MD).fill(t.card)
-        .hover_fill(oklch(0.265, 0.007, 265.0)).hover_motion(tween(0.1), tween(0.16))
+    let fade = ((s.progress() - 0.05 * i.min(10) as f32) / 0.5).clamp(0.0, 1.0);
+    row().w_full().h(ROW_H).px(12.0).gap(8.0).center_y().radius(radius::MD).fill(t.card).opacity(fade)
+        .hover_fill(Color::srgb(0x252528)).hover_motion(tween(0.1), tween(0.16))
         .child(open).child(buttons)
 }
 
 /// Column names, laid out with the same widths as `line`.
 fn columns(first: &str) -> El {
-    let t = tok::theme(true);
+    let t = theme();
     let name = |label: &str| text(label.to_string()).font(type_::SECTION).color(t.text_secondary);
     row().key("columns").w_full().px(12.0).gap(8.0).center_y()
         .child(row().grow(1.0).min_w(0.0).gap(12.0).center_y()
             .child(row().grow(1.0).min_w(0.0).child(name(first)))
-            .child(row().w(120.0).child(name("MỨC ĐỔI")))
-            .child(row().w(92.0).justify_end().child(name("THAY ĐỔI")))
-            .child(row().w(72.0).justify_end().child(name("HIỆN CÓ"))))
-        .child(row().w(96.0).justify_end().child(name("THAO TÁC")))
+            .child(row().w(120.0).child(name("SCALE")))
+            .child(row().w(92.0).justify_end().child(name("CHANGE")))
+            .child(row().w(72.0).justify_end().child(name("NOW"))))
+        .child(row().w(96.0).justify_end().child(name("ACTIONS")))
 }
 
 /// Eight hues stepped for a dark surface. They only tell tiles apart: the name is on the tile.
@@ -935,7 +1062,7 @@ const HUES: [u32; 8] = [0x338ced, 0xe76624, 0x00a888, 0xd28e05, 0xe24d8b, 0x0aac
 
 /// Tiles sized by what each directory holds now, one colour per directory, marked when it changed.
 fn map(s: &State, cx: &mut Cx<State>) -> El {
-    let t = tok::theme(true);
+    let t = theme();
     let mut area = el().key("map").w_full().h_full();
     // Unknown until the first layout. Drawing at a guess would make the tiles jump.
     let Some([w, h]) = cx.layout_size("map") else { return area };
@@ -989,7 +1116,7 @@ fn map(s: &State, cx: &mut Cx<State>) -> El {
 }
 
 fn header(s: &State) -> El {
-    let t = tok::theme(true);
+    let t = theme();
     let scanning = s.scanning.is_some();
     let mut actions = row().gap(10.0).center_y();
     if scanning {
@@ -1007,50 +1134,48 @@ fn header(s: &State) -> El {
         actions = actions.child(dots);
     }
     let label = match s.expected {
-        _ if !scanning => "Quét ngay".to_string(),
+        _ if !scanning => "Scan now".to_string(),
         // Against the last total, so it is an estimate and never claims to be done.
-        Some(total) if total > 0 => format!("Đang quét {}%", (s.walked * 100 / total).min(99)),
-        _ => format!("Đang quét… {}", size(s.walked)),
+        Some(total) if total > 0 => format!("Scanning {}%", (s.walked * 100 / total).min(99)),
+        _ => format!("Scanning… {}", size(s.walked)),
     };
     let fill = if scanning { t.control_off } else { accent() };
-    let hover = if scanning { t.control_off } else { oklch(0.72, 0.16, 256.0) };
-    row().w_full().justify_between().center_y()
-        .child(col().gap(2.0)
-            .child(text("Disk Timeline").font(TextStyle::new(17.0, 600.0)).color(t.text))
-            .child(folders(s)))
-        .child(actions.child(button("scan", &label, fill, hover, State::start_scan)))
+    let hover = if scanning { t.control_off } else { Color::srgb(0x5286fd) };
+    card().key("header").px(10.0).py(8.0).child(row().w_full().justify_between().center_y()
+        .child(folders(s))
+        .child(actions.child(button("scan", &label, fill, hover, State::start_scan))))
 }
 
 /// How full the disk is, and the way to empty the trash.
 fn disk(s: &State) -> El {
-    let t = tok::theme(true);
+    let t = theme();
     let mut left = row().grow(1.0).min_w(0.0).gap(10.0).center_y();
     if let Some((free, total)) = s.space {
         let used = total.saturating_sub(free);
         let share = used as f32 / total.max(1) as f32;
         let fill = if share >= 0.9 { danger() } else { accent() };
         left = left
-            .child(el().w(160.0).h(6.0).radius(3.0).fill(t.control_track)
-                .child(el().key("used").w(160.0 * share.min(1.0)).h(6.0).radius(3.0).fill(fill)))
+            .child(el().w(120.0).h(6.0).radius(3.0).fill(t.control_track)
+                .child(el().key("used").w(120.0 * share.min(1.0)).h(6.0).radius(3.0).fill(fill)))
             .child({
-                let usage = format!("Ổ đĩa: dùng {} / {}, còn {}", size(used), size(total), size(free));
-                text(usage.clone()).font(type_::LABEL).color(t.text_secondary).grow(1.0).min_w(0.0).truncate().help(usage)
+                let usage = format!("Disk: {} of {} used, {} free", size(used), size(total), size(free));
+                text(usage.clone()).font(type_::LABEL).color(t.text_secondary).min_w(0.0).truncate().help(usage)
             })
-            .child(text(outlook(s, free)).font(type_::LABEL).color(t.text_secondary));
+            .child(text(format!("· {}", outlook(s, free))).font(type_::LABEL).color(t.text_secondary));
     }
     let mut line = row().key("disk").w_full().h(26.0).gap(8.0).justify_between().center_y().child(left);
     if s.show_trash || !s.trash.is_empty() {
-        let label = if s.show_trash { "Đóng thùng rác" } else { "Xem thùng rác" };
+        let label = if s.show_trash { "Close trash" } else { "View trash" };
         line = line.child(quiet("trash-list", label, State::toggle_trash));
     }
     if s.emptying.is_some() {
-        line = line.child(text("Đang đổ thùng rác…").font(type_::LABEL).color(t.text_secondary));
+        line = line.child(text("Emptying trash…").font(type_::LABEL).color(t.text_secondary));
     } else if !s.trash.is_empty() {
         line = line.child(if s.confirm_empty.is_some() {
-            button("empty", "Xóa vĩnh viễn mọi thùng rác?", danger(), danger(), State::empty_trash)
+            button("empty", "Permanently delete all trash?", danger(), danger(), State::empty_trash)
         } else {
             let bytes = s.trash.iter().filter_map(|i| i.bytes).sum();
-            quiet("empty", &format!("Đổ thùng rác ({})", size(bytes)), State::empty_trash)
+            quiet("empty", &format!("Empty trash ({})", size(bytes)), State::empty_trash)
         });
     }
     line
@@ -1059,15 +1184,15 @@ fn disk(s: &State) -> El {
 /// When the disk on screen fills up, going by the scans of this folder.
 fn outlook(s: &State, free: u64) -> String {
     match db::forecast(&s.scans, free) {
-        db::Forecast::Waiting(have) => format!("dự báo cần {have}/{} ngày dữ liệu", db::FORECAST_DAYS),
-        db::Forecast::NotFilling => "chưa thấy xu hướng đầy".into(),
-        db::Forecast::Days(days) if days > 365 => "ước tính hơn 1 năm mới đầy".into(),
-        db::Forecast::Days(days) => format!("ước tính đầy sau {days} ngày"),
+        db::Forecast::Waiting(have) => format!("forecast: {have}/{} days of data", db::FORECAST_DAYS),
+        db::Forecast::NotFilling => "not filling up".into(),
+        db::Forecast::Days(days) if days > 365 => "full in over a year".into(),
+        db::Forecast::Days(days) => format!("full in about {days} days"),
     }
 }
 
 fn trash_line(s: &State, i: usize) -> El {
-    let t = tok::theme(true);
+    let t = theme();
     let item = &s.trash[i];
     let name = item.from.file_name().unwrap_or(item.from.as_os_str()).to_string_lossy().into_owned();
     let parent = item.from.parent().map_or_else(String::new, |p| p.to_string_lossy().into_owned());
@@ -1082,10 +1207,10 @@ fn trash_line(s: &State, i: usize) -> El {
 /// What emptying the trash would delete.
 fn trash_panel(s: &State) -> El {
     if s.trash.is_empty() {
-        let title = if s.measuring.is_some() { "Đang đọc thùng rác…" } else { "Thùng rác trống" };
-        return waiting(title, String::new());
+        let title = if s.measuring.is_some() { "Reading trash…" } else { "Trash is empty" };
+        return waiting(s, title, String::new());
     }
-    let t = tok::theme(true);
+    let t = theme();
     let list = col().key("trash-rows").w_full().gap(4.0).virtual_rows(
         s.trash.len(),
         ROW_H,
@@ -1093,68 +1218,72 @@ fn trash_panel(s: &State) -> El {
         trash_line,
     );
     entering(col().key("trash-panel").w_full().grow(1.0).min_h(0.0).gap(6.0))
-        .child(text(format!("{} mục, lớn nhất ở trên.", s.trash.len())).font(type_::LABEL).color(t.text_secondary))
+        .child(text(format!("{} items, largest first.", s.trash.len())).font(type_::LABEL).color(t.text_secondary))
         .child(col().key("trash-scroll").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::default()).child(list))
 }
 
 /// The watched folders; the one on screen is filled.
 fn folders(s: &State) -> El {
-    let t = tok::theme(true);
+    let t = theme();
     let mut chips = row().gap(4.0).center_y();
     for (i, root) in s.roots.iter().enumerate() {
         let label = if *root == s.home { "~".to_string() } else { root.to_string_lossy().into_owned() };
-        let fill = if *root == s.root { t.control_off } else { t.bg };
+        let fill = if *root == s.root { accent().alpha(0.3) } else { t.card };
         let root = root.clone();
         chips = chips.child(button(&format!("root-{i}"), &label, fill, raised(), move |s| s.switch_root(root.clone())));
     }
-    chips = chips.child(quiet("root-add", "+ Thêm thư mục", State::choose_folder));
+    chips = chips.child(quiet("root-add", "+ Add folder", State::choose_folder));
     if s.root != s.home {
-        chips = chips.child(button("root-remove", "Bỏ theo dõi", t.bg, raised(), State::remove_root));
+        chips = chips.child(button("root-remove", "Stop watching", t.bg, raised(), State::remove_root));
     }
     chips
 }
 
 /// What to show until there are two scans to compare.
-fn waiting(title: &str, hint: String) -> El {
-    let t = tok::theme(true);
+fn waiting(s: &State, title: &str, hint: String) -> El {
+    let t = theme();
     entering(card().key("waiting").padding(32.0).gap(8.0))
-        .child(row().w_full().justify_center().child(text(title.to_string()).font(TextStyle::new(17.0, 600.0)).color(t.text)))
-        .child(row().w_full().justify_center().child(text(hint).font(type_::BODY).color(t.text_secondary)))
+        .child(centred(sketch(&EMPTY, 130.0, 90.0, t.text_secondary, s.progress())))
+        .child(row().w_full().justify_center().child(text(title.to_string()).font(heading(20.0)).color(t.text)))
+        .child(row().w_full().justify_center().child(text(hint).font(hand(18.0)).color(t.text_secondary)))
 }
 
 fn view(s: &State, cx: &mut Cx<State>) -> El {
-    let t = tok::theme(true);
+    let t = theme();
     let mut page = col().w_full().h_full().padding(16.0).gap(12.0).fill(t.bg).child(header(s)).child(disk(s));
     if let Some(error) = &s.error {
         page = page.child(entering(
             row().key("error").w_full().padding(10.0).radius(radius::MD).fill(danger().alpha(0.18))
-                .child(text(format!("Lỗi: {error}")).font(type_::BODY).color(t.text)),
+                .child(text(format!("Error: {error}")).font(type_::BODY).color(t.text)),
         ));
     }
     if s.show_trash {
         return page.child(trash_panel(s));
     }
     match s.scans.len() {
-        0 => return page.child(waiting("Chưa có lần quét nào", "Bấm \"Quét ngay\" để bắt đầu.".into())),
+        0 => return page.child(waiting(s, "No scans yet", "Press \"Scan now\" to start.".into())),
         1 => {
             let first = &s.scans[0];
-            let hint = format!("{}, {}. Cần thêm 1 lần để so sánh.", first.when, size(first.total));
-            return page.child(waiting("Mới có 1 lần quét", hint));
+            let hint = format!("{}, {}. One more scan is needed to compare.", first.when, size(first.total));
+            return page.child(waiting(s, "Only 1 scan so far", hint));
         }
         _ => {}
     }
     page = page.child(summary(s)).child(toolbar(s));
     page = page.child(if s.view == View::Hot {
         let note = if s.items.is_empty() && s.growing.is_some() {
-            "Đang tính…"
+            "Calculating…"
         } else if s.items.is_empty() {
-            "Không có thư mục nào tăng từ 10 MB trở lên."
+            "No folder grew by 10 MB or more."
         } else {
-            "Nơi phần tăng thực sự nằm, gộp mọi cấp. Cột \"Thay đổi\" không tính trùng."
+            "Where the growth actually is, across all levels. The \"Change\" column counts nothing twice."
         };
         row().key("hot-note").h(26.0).center_y().child(text(note).font(type_::LABEL).color(t.text_secondary))
-    } else {
+    } else if s.trail.len() > 1 {
         crumbs(s)
+    } else {
+        // The folder is already marked at the top.
+        el().key("no-crumbs")
     });
     let list = col().key("rows").w_full().gap(4.0).virtual_rows(
         s.items.len(),
@@ -1167,11 +1296,11 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     page = page.child(if s.view == View::Map {
         entering(col().key(format!("tree-{dir}")).w_full().grow(1.0).min_h(0.0)).child(map(s, cx))
     } else {
-        let (key, first) = if s.view == View::Hot { ("hot".to_string(), "NƠI TĂNG") } else { (format!("list-{dir}"), "THƯ MỤC") };
+        let (key, first) = if s.view == View::Hot { ("hot".to_string(), "GREW IN") } else { (format!("list-{dir}"), "FOLDER") };
         entering(col().key(key).w_full().grow(1.0).min_h(0.0).gap(6.0))
             .child(columns(first))
             .child(if s.view == View::List && s.items.is_empty() {
-                text("Không có mục nào khớp bộ lọc.").font(type_::LABEL).color(t.text_secondary)
+                text("Nothing matches this filter.").font(type_::LABEL).color(t.text_secondary)
             } else {
                 text("")
             })
@@ -1203,12 +1332,12 @@ fn warn_if_grown(db_path: &std::path::Path, root: &std::path::Path) -> Result<()
     if grown < ALERT {
         return Ok(());
     }
-    let mut body = format!("{name} tăng {} từ {}.", size(grown as u64), before.when);
+    let mut body = format!("{name} grew {} since {}.", size(grown as u64), before.when);
     if let Some(top) = db::growth(&db, before.id, now.id, grown)?.into_iter().next() {
         let at = hot_item(top).change;
-        body.push_str(&format!(" Nhiều nhất: {} (+{}).", at.name, size(at.delta().max(0) as u64)));
+        body.push_str(&format!(" Mostly in {} (+{}).", at.name, size(at.delta().max(0) as u64)));
     }
-    actions::notify("Dung lượng tăng nhanh", &body)?;
+    actions::notify("Disk usage is growing fast", &body)?;
     Ok(())
 }
 
@@ -1246,9 +1375,17 @@ fn main() {
             s.waker = Some(waker);
             // Measured again now that its result can wake the window.
             s.measure_trash();
+            s.play();
+            s.played = s.scans.get(s.old).zip(s.scans.get(s.new)).map(|(a, b)| (a.id, b.id));
         }),
         poll: Some(|s, _, tx: &mut Tx| {
             let mut changed = false;
+            if !s.fonted {
+                s.fonted = true;
+                tx.add_font(GEIST);
+                tx.add_font(HAND);
+                changed = true;
+            }
             if let Some(Ok(listed)) = s.measuring.as_ref().map(Receiver::try_recv) {
                 s.measuring = None;
                 match listed {
@@ -1277,6 +1414,12 @@ fn main() {
                     }
                     Err(e) => s.error = Some(e),
                 }
+            }
+            if let Some(at) = s.intro {
+                if at.elapsed().as_secs_f32() >= INTRO {
+                    s.intro = None;
+                }
+                changed = true;
             }
             let walked = s.progress.load(Ordering::Relaxed);
             if s.scanning.is_some() && walked != s.walked {
@@ -1312,7 +1455,7 @@ fn main() {
         }),
         // Headless snapshot of one level down.
         scenes: &[("drill", |s| s.open_dir(0)), ("week", |s| s.preset(7)), ("map", |s| s.view = View::Map), ("hot", |s| s.set_view(View::Hot)), ("confirm", |s| s.trash(0))],
-        ..AppSpec::new("Disk Timeline", (880.0, 680.0), State::load, view)
+        ..AppSpec::new("Disk Timeline", (960.0, 760.0), State::load, view)
     });
 }
 
