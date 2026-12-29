@@ -1,5 +1,6 @@
 //! `disk-timeline tray`: a small resident icon that shows free space and opens the window.
 
+use crate::theme::size;
 use crate::{actions, db};
 use ksni::blocking::TrayMethods;
 use ksni::menu::{MenuItem, StandardItem};
@@ -87,9 +88,9 @@ fn check(db_path: &Path) -> (Vec<String>, bool) {
             continue;
         }
         seen.push(device);
-        let Ok((free, size)) = actions::disk_space(root) else { continue };
-        low |= actions::nearly_full(free, size);
-        lines.push(format!("{}: {} free of {}", root.display(), crate::size(free), crate::size(size)));
+        let Ok((free, total)) = actions::disk_space(root) else { continue };
+        low |= actions::nearly_full(free, total);
+        lines.push(format!("{}: {} free of {}", root.display(), size(free), size(total)));
         if let Err(e) = actions::warn_if_nearly_full(db_path, root) {
             eprintln!("disk-timeline: {e}");
         }
@@ -97,7 +98,7 @@ fn check(db_path: &Path) -> (Vec<String>, bool) {
     let last = db::open(db_path).ok().and_then(|db| {
         let name = home.canonicalize().ok()?.to_string_lossy().into_owned();
         let scan = db::scans(&db, &name).ok()?.pop()?;
-        Some(format!("Last scan {}: {}", scan.when, crate::size(scan.total)))
+        Some(format!("Last scan {}: {}", scan.when, size(scan.total)))
     });
     lines.push(last.unwrap_or_else(|| "Not scanned yet".into()));
     (lines, low)

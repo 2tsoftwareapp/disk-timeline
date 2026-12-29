@@ -1,0 +1,124 @@
+//! The number to read first and the timeline under it.
+
+use rune::{El, col, el, icon, row, text};
+use rune::tok::{radius, type_};
+use crate::db;
+use crate::ui::header::gauge;
+use crate::icons;
+use crate::state::{Item, State, View};
+use crate::theme::{ARROW, UNDERLINE, accent, delta_color, hand, heading, heat, raised, shrank, signed, size, theme};
+use crate::widgets::{centred, pressable, sketch};
+
+/// Shows the range being compared; pressing it opens the calendar.
+fn range_button(s: &State) -> El {
+    let t = theme();
+    let (old, new) = (&s.scans[s.old], &s.scans[s.new]);
+    pressable(row().key("range").role("button").label("Choose a time range"))
+        .expanded(s.picker.is_some())
+        .h(32.0).px(12.0).gap(8.0).center_y().radius(radius::MD).fill(t.control_track).border(1.0, t.card_border)
+        .hover_fill(raised())
+        .on_press(State::open_picker)
+        .child(icon(&icons::CALENDAR, 16.0).color(t.text_secondary))
+        .child(text(format!("{}  →  {}", old.when, new.when)).font(type_::TITLE).color(t.text))
+        .child(icon(&icons::CHEVRON, 14.0).color(t.text_secondary))
+}
+
+/// The strokes start once the number is well under way.
+fn pen(s: &State) -> f32 {
+    ((s.progress() - 0.4) / 0.6).clamp(0.0, 1.0)
+}
+
+/// A note beside the number, naming the row on screen that moved most in the same direction.
+fn margin_note(s: &State, total: i64) -> El {
+    let t = theme();
+    // Below the root the rows are only part of the folder the number is about.
+    let whole = s.view == View::Hot || s.trail.len() == 1;
+    let same_way = |i: &&Item| i.change.dir.is_some() && i.change.delta().signum() == total.signum();
+    let top = s.items.iter().filter(same_way).max_by_key(|i| i.change.delta().abs());
+    let Some(top) = top.filter(|_| whole && total != 0) else { return el() };
+    let (words, color) = if total > 0 { ("mostly in", heat(0)) } else { ("mostly from", shrank()) };
+    row().gap(4.0).center_y()
+        .child(sketch(&ARROW, 50.0, 32.0, t.text_secondary, pen(s)))
+        .child(col().w(160.0)
+            .child(text(words).font(hand(17.0)).color(t.text_secondary))
+            .child(text(top.change.name.clone()).font(hand(20.0)).color(color).truncate()))
+}
+
+/// The one thing to read first: how much the folder grew, between which scans.
+pub(crate) fn summary(s: &State) -> El {
+    let t = theme();
+    let (old, new) = (s.scans[s.old].total, s.scans[s.new].total);
+    let total = new as i64 - old as i64;
+    let verb = match total.signum() {
+        1 => "Grew",
+        -1 => "Shrank",
+        _ => "Unchanged",
+    };
+    // Both ends often round to the same figure, which then only needs saying once.
+    let totals = if size(old) == size(new) { size(new) } else { format!("{} → {}", size(old), size(new)) };
+    let mut hero = col().key("summary").w_full().gap(4.0)
+        .child(row().w_full().center_y()
+            // Both sides take the same room, so the number stays in the middle.
+            .child(row().grow(1.0).min_w(0.0).justify_center().child(gauge(s)))
+            .child(col().w(320.0).gap(2.0)
+                .child(centred(text(format!("{verb} · total {totals}")).font(type_::LABEL).color(t.text_secondary)))
+                .child(centred(text(signed((total as f64 * s.progress() as f64) as i64)).font(heading(52.0)).color(delta_color(total))))
+                .child(centred(sketch(&UNDERLINE, 220.0, 16.0, delta_color(total), pen(s)))))
+            .child(row().grow(1.0).min_w(0.0).justify_center().child(margin_note(s, total))))
+        .child(centred(range_button(s)));
+    if let Some(days) = s.short {
+        let note = format!("Less than {days} days of data, comparing from the oldest scan.");
+        hero = hero.child(centred(text(note).font(type_::LABEL).color(t.text_secondary)));
+    }
+    hero.child(timeline(s))
+}
+
+const BAR_H: f32 = 36.0;
+
+/// One bar per scan. Pressing one compares it with the latest.
+fn timeline(s: &State) -> El {
+    let t = theme();
+    // As many as fit across the card.
+    let first = s.scans.len().saturating_sub(60);
+    let shown = &s.scans[first..];
+    let low = shown.iter().map(|x| x.total).min().unwrap_or(0);
+    let high = shown.iter().map(|x| x.total).max().unwrap_or(0);
+    let mut bars = row().gap(4.0);
+    // Wide while there are few scans, so a new history does not look like a speck.
+    let w = (600.0 / shown.len().max(1) as f32 - 4.0).clamp(8.0, 32.0);
+    for (i, scan) in shown.iter().enumerate().map(|(i, scan)| (i + first, scan)) {
+        // Measured from the lowest, or a few GB on top of a hundred would not show.
+        let share = if high > low { (scan.total - low) as f32 / (high - low) as f32 } else { 0.5 };
+        let h = 8.0 + (BAR_H - 8.0) * share;
+        // The older end is pale and the newer one blue, so the two ends can be told apart.
+        let fill = if i == s.new {
+            accent()
+        } else if i == s.old {
+            t.text_secondary
+        } else if i > s.old && i < s.new {
+            accent().alpha(0.4)
+        } else {
+            raised()
+        };
+        let label = format!("{} · {}", scan.when, size(scan.total));
+        let mut slot = el().key(format!("scan-{}", scan.id)).size(w, BAR_H).help(label.clone())
+            .child(el().absolute(0.0, BAR_H - h).size(w, h).radius(4.0).fill(fill));
+        if i + 1 < s.scans.len() {
+            slot = pressable(slot.role("button").label(label))
+                .hover_brightness(1.5)
+                .on_press(move |s: &mut State| {
+                    (s.old, s.new) = (i, s.scans.len() - 1);
+                    (s.preset, s.short) = (None, None);
+                    s.refresh();
+                });
+        }
+        bars = bars.child(slot);
+    }
+    let date = |scan: Option<&db::Scan>| {
+        text(scan.map_or_else(String::new, |x| x.when.clone())).font(hand(15.0)).color(t.text_secondary)
+    };
+    let caption = format!("{} – {} · click a bar to compare with the latest", size(low), size(high));
+    col().w_full().gap(2.0)
+        .child(row().w_full().justify_center().center_y().gap(8.0).child(date(shown.first())).child(bars).child(date(shown.last())))
+        .child(centred(text(caption).font(hand(15.0)).color(t.text_secondary)))
+}

@@ -1,0 +1,104 @@
+//! The page, put together from its parts.
+
+pub(crate) mod header;
+pub(crate) mod hero;
+pub(crate) mod list;
+pub(crate) mod map;
+pub(crate) mod range;
+pub(crate) mod trash;
+
+use rune::{Cx, El, ScrollSpec, col, el, row, text};
+use rune::tok::{radius, type_};
+use std::borrow::Cow;
+use crate::state::{State, View};
+use crate::theme::{EMPTY, ROW_H, danger, entering, hand, heading, size, theme};
+use crate::ui::header::{gauge, header};
+use crate::ui::hero::summary;
+use crate::ui::list::line;
+use crate::ui::list::{columns, crumbs, toolbar};
+use crate::ui::map::map;
+use crate::ui::range::range_dropdown;
+use crate::ui::trash::trash_panel;
+use crate::widgets::{card, centred, sketch};
+
+/// What to show until there are two scans to compare.
+pub(crate) fn waiting(s: &State, title: &str, hint: String) -> El {
+    let t = theme();
+    entering(card().key("waiting").padding(32.0).gap(8.0))
+        .child(centred(sketch(&EMPTY, 130.0, 90.0, t.text_secondary, s.progress())))
+        .child(row().w_full().justify_center().child(text(title.to_string()).font(heading(20.0)).color(t.text)))
+        .child(row().w_full().justify_center().child(text(hint).font(hand(18.0)).color(t.text_secondary)))
+}
+
+pub(crate) fn view(s: &State, cx: &mut Cx<State>) -> El {
+    let t = theme();
+    let mut page = col().w_full().h_full().padding(16.0).gap(12.0).fill(t.bg).child(header(s));
+    if let Some(error) = &s.error {
+        page = page.child(entering(
+            row().key("error").w_full().padding(10.0).radius(radius::MD).fill(danger().alpha(0.18))
+                .child(text(format!("Error: {error}")).font(type_::BODY).color(t.text)),
+        ));
+    }
+    if s.show_trash {
+        return page.child(centred(gauge(s))).child(trash_panel(s));
+    }
+    if s.scans.len() < 2 {
+        // With a comparison to show, the gauge sits beside the number instead.
+        page = page.child(centred(gauge(s)));
+    }
+    match s.scans.len() {
+        0 => return page.child(waiting(s, "No scans yet", "Press \"Scan now\" to start.".into())),
+        1 => {
+            let first = &s.scans[0];
+            let hint = format!("{}, {}. One more scan is needed to compare.", first.when, size(first.total));
+            return page.child(waiting(s, "Only 1 scan so far", hint));
+        }
+        _ => {}
+    }
+    page = page.child(summary(s)).child(toolbar(s));
+    page = page.child(if s.view == View::Hot {
+        let note = if s.items.is_empty() && s.growing.is_some() {
+            "Calculating…"
+        } else if s.items.is_empty() {
+            "No folder grew by 10 MB or more."
+        } else {
+            "Where the growth actually is, across all levels. The \"Change\" column counts nothing twice."
+        };
+        row().key("hot-note").h(26.0).center_y().child(text(note).font(type_::LABEL).color(t.text_secondary))
+    } else if s.trail.len() > 1 {
+        crumbs(s)
+    } else {
+        // The folder is already marked at the top.
+        el().key("no-crumbs")
+    });
+    let list = col().key("rows").w_full().gap(4.0).virtual_rows(
+        s.items.len(),
+        ROW_H,
+        |s: &State, i| Cow::Borrowed(s.items[i].key.as_str()),
+        line,
+    );
+    // Keyed by directory so every level opens at the top.
+    let dir = s.trail.last().map_or(0, |d| d.0);
+    page = page.child(if s.view == View::Map {
+        entering(col().key(format!("tree-{dir}")).w_full().grow(1.0).min_h(0.0)).child(map(s, cx))
+    } else {
+        let (key, first) = if s.view == View::Hot { ("hot".to_string(), "Grew in") } else { (format!("list-{dir}"), "Folder") };
+        entering(col().key(key).w_full().grow(1.0).min_h(0.0).gap(6.0))
+            .child(columns(first))
+            .child(if s.view == View::List && s.items.is_empty() {
+                text("Nothing matches this filter.").font(type_::LABEL).color(t.text_secondary)
+            } else {
+                col().key(format!("scroll-{}-{}-{}", s.old, s.new, s.filter as usize)).w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::default()).child(list)
+            })
+    });
+    // Always wrapped, so the page is the same element whether the calendar is open or not.
+    let screen = col().w_full().h_full().child(page);
+    match &s.picker {
+        Some(picker) => screen
+            // Catches the press outside that closes the dropdown, without dimming the page.
+            .child(el().key("range-backdrop").anchored_backdrop("range").w_full().h_full()
+                .on_press(|s: &mut State| s.picker = None))
+            .child(range_dropdown(s, picker)),
+        None => screen,
+    }
+}
