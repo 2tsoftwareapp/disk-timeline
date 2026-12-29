@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Disk Timeline
+Comment=See what grew on your disk
+Exec=@HOME@/.local/bin/disk-timeline
+Icon=disk-timeline
+Terminal=false
+Categories=System;Utility;

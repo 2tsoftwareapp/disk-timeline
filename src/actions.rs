@@ -4,8 +4,10 @@ use std::collections::HashMap;
 use std::ffi::OsString;
 use std::io::Write;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::time::Duration;
 
 pub fn open(path: &Path) -> Result<(), String> {
     let mut child = Command::new("xdg-open").arg(path).spawn().map_err(|e| format!("xdg-open: {e}"))?;
@@ -33,7 +35,7 @@ pub fn pick_folder() -> Result<Option<PathBuf>, String> {
     }
 }
 
-fn nearly_full(free: u64, size: u64) -> bool {
+pub fn nearly_full(free: u64, size: u64) -> bool {
     free.saturating_mul(10) < size
 }
 
@@ -47,16 +49,33 @@ pub fn disk_space(path: &Path) -> Result<(u64, u64), String> {
 }
 
 pub fn notify(title: &str, body: &str) -> Result<(), String> {
-    let status = Command::new("notify-send").args(["-u", "critical", "--", title, body]).status();
-    status.map(drop).map_err(|e| format!("notify-send: {e}"))
+    let status = Command::new("notify-send").args(["-u", "critical", "-i", "disk-timeline", "--", title, body]).status();
+    match status {
+        Ok(status) if status.success() => Ok(()),
+        Ok(status) => Err(format!("notify-send: {status}")),
+        Err(e) => Err(format!("notify-send: {e}")),
+    }
+}
+
+/// Sends a notification unless one with the same `key` went out in the last 20 hours, the window
+/// `db::day_before` compares over. The stamp sits next to the database, so the tray and the scheduled scan share it.
+pub fn notify_daily(db_path: &Path, key: &str, title: &str, body: &str) -> Result<(), String> {
+    let stamp = db_path.with_file_name(format!("alert-{key}"));
+    let age = std::fs::metadata(&stamp).and_then(|m| m.modified()).ok().and_then(|at| at.elapsed().ok());
+    if age.is_some_and(|age| age < Duration::from_secs(20 * 3600)) {
+        return Ok(());
+    }
+    notify(title, body)?;
+    std::fs::write(&stamp, "").map_err(|e| format!("{}: {e}", stamp.display()))
 }
 
 /// Sends a desktop notification when the filesystem holding `path` has under 10% free.
-pub fn warn_if_nearly_full(path: &Path) -> Result<(), String> {
+pub fn warn_if_nearly_full(db_path: &Path, path: &Path) -> Result<(), String> {
     let (free, size) = disk_space(path)?;
     if nearly_full(free, size) {
-        let body = format!("{} GB free. Open Disk Timeline to see which folders are growing.", free >> 30);
-        notify("Disk almost full", &body)?;
+        let device = std::fs::metadata(path).map_err(|e| format!("{}: {e}", path.display()))?.dev();
+        let body = format!("{}: {} GB free. Open Disk Timeline to see which folders are growing.", path.display(), free >> 30);
+        notify_daily(db_path, &format!("full-{device}"), "Disk almost full", &body)?;
     }
     Ok(())
 }

@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Disk Timeline tray
+Comment=Free space and scan shortcuts in the panel
+Exec=@HOME@/.local/bin/disk-timeline tray
+Icon=disk-timeline
+Terminal=false

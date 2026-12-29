@@ -3,6 +3,8 @@ Description=Daily Disk Timeline scan
 
 [Timer]
 OnCalendar=daily
+# A run missed while powered off starts after login; the delay keeps it out of the startup rush.
+RandomizedDelaySec=15min
 Persistent=true
 
 [Install]

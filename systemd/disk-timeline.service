@@ -4,6 +4,8 @@ Description=Disk Timeline: record one scan of the home directory
 [Service]
 Type=oneshot
 ExecStart=%h/.local/bin/disk-timeline scan
-Nice=10
+# Only take CPU and disk time nothing else wants.
+Nice=19
+CPUSchedulingPolicy=idle
 IOSchedulingClass=idle
 MemoryMax=1G

@@ -22,7 +22,8 @@ The picture above is an illustration with made-up data, not a screenshot.
 | 📂 **Several folders** | Home plus any folder you add |
 | 🧹 **Cleanup** | Move a folder to the trash, list the trash, empty it |
 | ♻️ **Hints** | Marks caches and build folders that can be made again |
-| 🔔 **Alerts** | Desktop notification on 5 GB growth in about a day, or under 10% free |
+| 🔔 **Alerts** | Desktop notification on 5 GB growth in about a day, under 10% free, or full within 7 days; each at most once a day |
+| 📌 **Tray icon** | Free space, last scan, open the window, scan now |
 | 🔮 **Forecast** | Estimated days until the disk is full, after 7 days of scans |
 
 ## How it works
@@ -56,12 +57,32 @@ systemctl --user daemon-reload
 systemctl --user enable --now disk-timeline.timer
 ```
 
+App launcher and icon:
+
+```bash
+install -Dm644 assets/icons/disk-timeline.png ~/.local/share/icons/hicolor/256x256/apps/disk-timeline.png
+# An old icon cache would hide the new icon.
+gtk-update-icon-cache -f -t ~/.local/share/icons/hicolor
+mkdir -p ~/.local/share/applications
+sed "s|@HOME@|$HOME|" assets/disk-timeline.desktop > ~/.local/share/applications/disk-timeline.desktop
+```
+
+Tray icon at login (GNOME needs the AppIndicator extension):
+
+```bash
+mkdir -p ~/.config/autostart
+sed "s|@HOME@|$HOME|" assets/disk-timeline-tray.desktop > ~/.config/autostart/disk-timeline-tray.desktop
+```
+
+The daily scan runs at idle CPU and disk priority.
+
 ## Use
 
 ```bash
 disk-timeline            # open the window
 disk-timeline scan       # scan every watched folder
 disk-timeline scan DIR   # scan one folder
+disk-timeline tray       # stay in the panel
 ```
 
 The first comparison needs two scans.

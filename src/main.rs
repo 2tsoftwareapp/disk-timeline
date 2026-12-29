@@ -8,6 +8,7 @@ mod calendar;
 mod db;
 mod icons;
 mod scan;
+mod tray;
 mod treemap;
 
 use rune::tok::{self, radius, type_};
@@ -18,6 +19,7 @@ use rune::{
 };
 use std::borrow::Cow;
 use std::collections::HashSet;
+use std::os::unix::fs::MetadataExt;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -737,18 +739,20 @@ fn pen(s: &State) -> f32 {
     ((s.progress() - 0.4) / 0.6).clamp(0.0, 1.0)
 }
 
-/// A note beside the number, naming where most of the growth on screen went.
+/// A note beside the number, naming the row on screen that moved most in the same direction.
 fn margin_note(s: &State, total: i64) -> El {
     let t = theme();
     // Below the root the rows are only part of the folder the number is about.
     let whole = s.view == View::Hot || s.trail.len() == 1;
-    let top = s.items.iter().filter(|i| i.change.dir.is_some() && i.change.delta() > 0).max_by_key(|i| i.change.delta());
-    let Some(top) = top.filter(|_| whole && total > 0) else { return el() };
+    let same_way = |i: &&Item| i.change.dir.is_some() && i.change.delta().signum() == total.signum();
+    let top = s.items.iter().filter(same_way).max_by_key(|i| i.change.delta().abs());
+    let Some(top) = top.filter(|_| whole && total != 0) else { return el() };
+    let (words, color) = if total > 0 { ("mostly in", heat(0)) } else { ("mostly from", shrank()) };
     row().gap(4.0).center_y()
         .child(sketch(&ARROW, 50.0, 32.0, t.text_secondary, pen(s)))
         .child(col().w(160.0)
-            .child(text("mostly in").font(hand(17.0)).color(t.text_secondary))
-            .child(text(top.change.name.clone()).font(hand(20.0)).color(heat(0)).truncate()))
+            .child(text(words).font(hand(17.0)).color(t.text_secondary))
+            .child(text(top.change.name.clone()).font(hand(20.0)).color(color).truncate()))
 }
 
 /// The one thing to read first: how much the folder grew, between which scans.
@@ -1321,12 +1325,24 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
 /// Growth in a day that is worth interrupting someone for.
 const ALERT: i64 = 5 << 30;
 
-/// Notifies when `root` gained `ALERT` or more since about a day ago, naming where most of it went.
+/// Warns when the history says the disk holding `root` fills up within this many days.
+const FULL_SOON: u64 = 7;
+
+/// Notifies when `root` gained `ALERT` or more since about a day ago, naming where most of it went,
+/// or when the disk is filling fast enough to run out within `FULL_SOON` days.
 fn warn_if_grown(db_path: &std::path::Path, root: &std::path::Path) -> Result<(), Box<dyn std::error::Error>> {
     let db = db::open(db_path)?;
     let name = root.canonicalize()?.to_string_lossy().into_owned();
     let scans = db::scans(&db, &name)?;
     let Some(now) = scans.last() else { return Ok(()) };
+    let meta = std::fs::metadata(root)?;
+    let (free, _) = actions::disk_space(root)?;
+    if let db::Forecast::Days(days) = db::forecast(&scans, free) {
+        if days <= FULL_SOON {
+            let body = format!("At the current pace the disk holding {name} is full in about {days} days.");
+            actions::notify_daily(db_path, &format!("soon-{}", meta.dev()), "Disk filling up", &body)?;
+        }
+    }
     let Some(before) = db::day_before(&scans, now.taken) else { return Ok(()) };
     let grown = now.total as i64 - before.total as i64;
     if grown < ALERT {
@@ -1337,7 +1353,7 @@ fn warn_if_grown(db_path: &std::path::Path, root: &std::path::Path) -> Result<()
         let at = hot_item(top).change;
         body.push_str(&format!(" Mostly in {} (+{}).", at.name, size(at.delta().max(0) as u64)));
     }
-    actions::notify("Disk usage is growing fast", &body)?;
+    actions::notify_daily(db_path, &format!("grown-{}-{}", meta.dev(), meta.ino()), "Disk usage is growing fast", &body)?;
     Ok(())
 }
 
@@ -1364,12 +1380,21 @@ fn main() {
             if let Err(e) = warn_if_grown(&db_path, &root) {
                 eprintln!("disk-timeline: {e}");
             }
-            if let Err(e) = actions::warn_if_nearly_full(&root) {
+            if let Err(e) = actions::warn_if_nearly_full(&db_path, &root) {
                 eprintln!("disk-timeline: {e}");
             }
         }
         std::process::exit(failed.into());
     }
+    if args.first().is_some_and(|a| a == "tray") {
+        if let Err(e) = tray::run() {
+            eprintln!("disk-timeline: tray: {e}");
+            std::process::exit(1);
+        }
+        return;
+    }
+    // Matches disk-timeline.desktop, so the panel and dock show the logo for this window.
+    rune::set_app_id("disk-timeline");
     rune::run(AppSpec::<State> {
         setup: Some(|s, waker| {
             s.waker = Some(waker);
