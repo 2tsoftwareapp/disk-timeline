@@ -332,6 +332,34 @@ mod tests {
     }
 
     #[test]
+    fn the_notes_keep_to_the_number_at_any_width() {
+        let around = |width: f32| {
+            let (rt, dir) = compared(&format!("notes-{width}"));
+            let mut rt = Runtime::new(rt.state, view, (width, 700.0), Env { system_dark: true, scale: 1.0 });
+            settle(&mut rt);
+            let (disk, note) = (rt.find("disk").unwrap(), rt.find("note").unwrap());
+            std::fs::remove_dir_all(&dir).unwrap();
+            ((width / 2.0 - disk.0).round(), (note.0 - width / 2.0).round())
+        };
+        let narrow = around(820.0);
+        assert_eq!(narrow, around(1800.0));
+        assert!(narrow.1 + 107.0 <= 410.0 - 16.0, "the note fits the smallest window: {narrow:?}");
+    }
+
+    #[test]
+    fn the_header_clears_the_window_buttons() {
+        let (mut rt, dir) = compared("lights");
+        // As in full screen or on Linux, then as in a macOS window.
+        rt.set_titlebar_inset(0.0);
+        settle(&mut rt);
+        let bare = rt.find("scan").unwrap().1;
+        rt.set_titlebar_inset(78.0);
+        settle(&mut rt);
+        assert_eq!(rt.find("scan").unwrap().1 - bare, 20.0);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn the_guide_follows_what_is_done() {
         let done = |s: &State| ui::guide::steps(s).iter().map(|step| step.done).collect::<Vec<_>>();
         let mut s = State { blocked: true, ..State::default() };

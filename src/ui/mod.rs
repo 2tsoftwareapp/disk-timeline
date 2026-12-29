@@ -58,7 +58,10 @@ pub(crate) fn view(s: &State, cx: &mut Cx<State>) -> El {
 
 fn page(s: &State, cx: &mut Cx<State>) -> El {
     let t = theme();
-    let mut page = col().w_full().h_full().padding(16.0).gap(12.0).fill(t.bg).child(header(s));
+    // macOS draws the window's buttons over the page, so they get a strip of their own above the
+    // header. The inset is 0 in full screen and on other systems, where nothing is in the way.
+    let top = if cx.titlebar_inset() > 0.0 { 36.0 } else { 16.0 };
+    let mut page = col().w_full().h_full().px(16.0).pt(top).pb(16.0).gap(12.0).fill(t.bg).child(header(s));
     if let Some(error) = &s.error {
         page = page.child(entering(
             row().key("error").w_full().padding(10.0).radius(radius::MD).fill(danger().alpha(0.18))

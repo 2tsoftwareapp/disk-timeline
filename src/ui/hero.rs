@@ -43,7 +43,7 @@ fn margin_note(s: &State, total: i64) -> El {
     let top = s.items.iter().filter(same_way).max_by_key(|i| i.change.delta().abs());
     let Some(top) = top.filter(|_| whole && total != 0) else { return el() };
     let (words, color) = if total > 0 { ("mostly in", heat(0)) } else { ("mostly from", shrank()) };
-    row().gap(4.0).center_y()
+    row().key("note").gap(4.0).center_y()
         .child(sketch(&ARROW, 50.0, 32.0, t.text_secondary, pen(s)))
         .child(col().w(160.0)
             .child(text(words).font(hand(17.0)).color(t.text_secondary))
@@ -63,14 +63,15 @@ pub(crate) fn summary(s: &State) -> El {
     // Both ends often round to the same figure, which then only needs saying once.
     let totals = if size(old) == size(new) { size(new) } else { format!("{} → {}", size(old), size(new)) };
     let mut hero = col().key("summary").w_full().gap(4.0)
-        .child(row().w_full().center_y()
-            // Both sides take the same room, so the number stays in the middle.
-            .child(row().grow(1.0).min_w(0.0).justify_center().child(gauge(s)))
+        .child(row().w_full().gap(12.0).center_y()
+            // Both sides take the same room, so the number stays in the middle, and what they hold
+            // keeps to the number however wide the window is.
+            .child(row().grow(1.0).min_w(0.0).justify_end().child(gauge(s)))
             .child(col().w(320.0).gap(2.0)
                 .child(centred(text(format!("{verb} · total {totals}")).font(type_::LABEL).color(t.text_secondary)))
                 .child(centred(text(signed((total as f64 * s.progress() as f64) as i64)).font(heading(52.0)).color(delta_color(total))))
                 .child(centred(sketch(&UNDERLINE, 220.0, 16.0, delta_color(total), pen(s)))))
-            .child(row().grow(1.0).min_w(0.0).justify_center().child(margin_note(s, total))))
+            .child(row().grow(1.0).min_w(0.0).child(margin_note(s, total))))
         .child(centred(range_button(s)));
     if let Some(days) = s.short {
         let note = format!("Less than {days} days of data, comparing from the oldest scan.");
@@ -99,8 +100,8 @@ const BAR_H: f32 = 36.0;
 /// One bar per scan. Pressing one compares it with the latest.
 fn timeline(s: &State) -> El {
     let t = theme();
-    // As many as fit across the card.
-    let first = s.scans.len().saturating_sub(60);
+    // As many as fit across the smallest window, with a date at each end.
+    let first = s.scans.len().saturating_sub(50);
     let shown = &s.scans[first..];
     let low = shown.iter().map(|x| x.total).min().unwrap_or(0);
     let high = shown.iter().map(|x| x.total).max().unwrap_or(0);
