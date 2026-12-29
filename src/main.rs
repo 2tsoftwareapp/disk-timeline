@@ -22,6 +22,7 @@ mod desktop;
 mod disk;
 mod icons;
 mod insights;
+mod kinds;
 #[cfg(any(target_os = "macos", windows))]
 mod menu_bar;
 mod rules;

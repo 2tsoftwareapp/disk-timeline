@@ -58,11 +58,3 @@ pub struct TrashItem {
     /// None when the trashed copy could not be measured.
     pub bytes: Option<u64>,
 }
-
-/// A folder that a tool can make again: a tagged cache, or a build directory beside its manifest.
-pub fn rebuildable(path: &Path) -> bool {
-    let beside = |name: &str, manifest: &str| {
-        path.file_name().is_some_and(|n| n == name) && path.with_file_name(manifest).is_file()
-    };
-    path.join("CACHEDIR.TAG").is_file() || beside("node_modules", "package.json") || beside("target", "Cargo.toml")
-}

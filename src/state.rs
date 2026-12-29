@@ -17,6 +17,7 @@ use crate::actions;
 use crate::calendar;
 use crate::db;
 use crate::disk;
+use crate::kinds::{self, Kind};
 use crate::rules;
 use crate::settings::Settings;
 use crate::state::files::Files;
@@ -31,7 +32,7 @@ pub(crate) struct Item {
     pub(crate) change: db::Change,
     /// Only in the hot list: the way down from the root to this directory.
     pub(crate) chain: Vec<(i64, String)>,
-    pub(crate) rebuildable: bool,
+    pub(crate) kind: Option<Kind>,
 }
 
 /// The three things the window can be about.
@@ -509,7 +510,7 @@ impl State {
                 key: change.dir.map_or("files".into(), |d| d.to_string()),
                 change,
                 chain: Vec::new(),
-                rebuildable: false,
+                kind: None,
             };
             Ok(Some((totals, db::changes(&db, dir, old, new)?.into_iter().map(row).collect::<Vec<_>>())))
         });
@@ -531,7 +532,7 @@ impl State {
                 }
                 for i in 0..self.items.len() {
                     if self.items[i].change.dir.is_some() && self.items[i].change.new > 0 {
-                        self.items[i].rebuildable = actions::rebuildable(&self.path(i));
+                        self.items[i].kind = kinds::of(&self.path(i));
                     }
                 }
                 self.largest = self.items.iter().map(|i| i.change.delta().unsigned_abs()).max().unwrap_or(0);
@@ -757,7 +758,7 @@ pub(crate) fn hot_item(hot: db::Hot) -> Item {
         key: format!("hot-{}", dir.unwrap_or(0)),
         change: db::Change { dir, name, old: hot.size.saturating_sub(hot.grew), new: hot.size, partial: hot.partial },
         chain: hot.chain,
-        rebuildable: false,
+        kind: None,
     }
 }
 
