@@ -59,7 +59,7 @@ fn main() {
         setup: Some(State::setup),
         poll: Some(|s, _, tx: &mut Tx| s.poll(tx)),
         // Headless snapshot of one level down.
-        scenes: &[("drill", |s| s.open_dir(0)), ("week", |s| s.preset(7)), ("map", |s| s.view = View::Map), ("hot", |s| s.set_view(View::Hot)), ("confirm", |s| s.trash(0))],
+        scenes: &[("drill", |s| s.open_dir(0)), ("week", |s| s.preset(7)), ("map", |s| s.view = View::Map), ("hot", |s| s.set_view(View::Hot)), ("confirm", |s| s.trash(0)), ("point", |s| s.pointed = s.scans.last().map(|x| x.id)), ("guide", |s| s.daily = Some(false))],
         ..AppSpec::new("Disk Timeline", (960.0, 760.0), State::load, view)
     };
     #[cfg(target_os = "macos")]
@@ -107,6 +107,89 @@ mod tests {
         assert!(asked.is_some(), "the first press only asks");
         assert_eq!(rt.state.confirm, None, "the second press acts");
         assert!(rt.state.error.is_some(), "the trash tool reports the missing directory");
+    }
+
+    /// A window on two scans of a folder holding `victim`, which grew in between.
+    fn compared(name: &str) -> (Runtime<State>, std::path::PathBuf) {
+        let dir = std::env::temp_dir().join(format!("disk-timeline-{}-{name}", std::process::id()));
+        std::fs::create_dir_all(dir.join("root/victim")).unwrap();
+        std::fs::write(dir.join("root/victim/file"), [1u8; 10]).unwrap();
+        let (root, db_path) = (dir.join("root").canonicalize().unwrap(), dir.join("data/db.sqlite"));
+        db::record(&db_path, &root, &mut |_| {}).unwrap();
+        std::fs::write(dir.join("root/victim/more"), vec![1u8; 1 << 20]).unwrap();
+        db::record(&db_path, &root, &mut |_| {}).unwrap();
+        let mut state = State { db_path, root, ..State::default() };
+        state.reload();
+        let mut rt = Runtime::new(state, view, (960.0, 760.0), Env { system_dark: true, scale: 1.0 });
+        rt.frame(1.0 / 60.0);
+        (rt, dir)
+    }
+
+    #[test]
+    fn pointing_at_a_bar_tells_about_its_scan() {
+        let (mut rt, dir) = compared("hover");
+        std::fs::remove_dir_all(&dir).unwrap();
+        let ids: Vec<i64> = rt.state.scans.iter().map(|s| s.id).collect();
+        for (i, id) in ids.iter().enumerate() {
+            let (x, y) = rt.find(&format!("scan-{id}")).unwrap();
+            rt.pointer_move(x, y);
+            rt.frame(1.0 / 60.0);
+            assert_eq!(rt.state.pointed, Some(*id), "bar {i}");
+        }
+        rt.pointer_move(5.0, 5.0);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.pointed, None);
+        assert!(ui::hero::about(&rt.state, 0).ends_with("first scan"));
+        assert!(ui::hero::about(&rt.state, 1).contains("+1.0 MB since "));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_right_click_opens_the_menu_of_that_folder() {
+        for (name, see) in [("list", View::List), ("map", View::Map)] {
+            let (mut rt, dir) = compared(name);
+            let (x, y) = rt.find(if see == View::Map { "view-map" } else { "view-list" }).unwrap();
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+            for _ in 0..60 {
+                rt.frame(1.0 / 30.0);
+            }
+            let i = rt.state.items.iter().position(|i| i.change.name == "victim").unwrap();
+            let key = &rt.state.items[i].key;
+            let key = if see == View::Map { format!("tile-{key}") } else { format!("{key}/open") };
+            let (x, y) = rt.find(&key).unwrap_or_else(|| panic!("no {key} in the {name}"));
+            rt.secondary_down(x, y);
+            rt.secondary_up(x, y);
+            rt.frame(1.0 / 60.0);
+            assert_eq!(rt.popup_menu(), ui::menu::folder_menu(&rt.state, i).as_ref(), "{name}");
+            assert!(rt.popup_menu().is_some(), "{name}");
+            rt.resolve_popup(Some("inside")).unwrap();
+            rt.frame(1.0 / 60.0);
+            assert_eq!(rt.state.trail.last().unwrap().1, "victim", "{name}");
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_folder_that_is_gone_has_no_menu() {
+        let (mut rt, dir) = compared("gone");
+        std::fs::remove_dir_all(&dir).unwrap();
+        let i = rt.state.items.iter().position(|i| i.change.name == "victim").unwrap();
+        assert!(ui::menu::folder_menu(&rt.state, i).is_some());
+        let id = rt.state.items[i].change.dir.unwrap();
+        rt.state.trashed.insert(id);
+        assert!(ui::menu::folder_menu(&rt.state, i).is_none());
+    }
+
+    #[test]
+    fn the_guide_follows_what_is_done() {
+        let done = |s: &State| ui::guide::steps(s).iter().map(|step| step.done).collect::<Vec<_>>();
+        let mut s = State { blocked: true, ..State::default() };
+        assert!(done(&s).is_empty(), "no guide where the app cannot switch the daily scan");
+        s.daily = Some(false);
+        assert_eq!(done(&s), [false, false, false]);
+        (s.blocked, s.daily) = (false, Some(true));
+        assert_eq!(done(&s), [true, false, true]);
     }
 
     #[test]

@@ -6,6 +6,7 @@ use crate::icons;
 use crate::state::{Filter, State, View};
 use crate::theme::{ROW_H, danger, delta_color, heading, heat, raised, signed, size, theme, tween};
 use crate::ui::map::TILES;
+use crate::ui::menu::with_menu;
 use crate::widgets::{button, icon_button, segmented};
 
 pub(crate) fn toolbar(s: &State) -> El {
@@ -98,7 +99,7 @@ pub(crate) fn line(s: &State, i: usize) -> El {
     // A fixed width keeps the columns aligned across rows with fewer buttons.
     let mut buttons = row().key("actions").w(96.0).gap(6.0).center_y().justify_end();
     // A directory only the older scan has is no longer there to act on.
-    if !gone && (dir.is_none() || c.new > 0) {
+    if s.present(i) {
         buttons = buttons.child(icon_button("show", "Open folder", &icons::OPEN, move |s| {
             if let Some(i) = s.index(dir) {
                 s.show(i);
@@ -119,9 +120,10 @@ pub(crate) fn line(s: &State, i: usize) -> El {
     }
     // Only when the window opens: a new pair of dates should not blink the whole list.
     let fade = if s.plays > 1 { 1.0 } else { ((s.progress() - 0.05 * i.min(10) as f32) / 0.5).clamp(0.0, 1.0) };
-    row().w_full().h(ROW_H).px(12.0).gap(8.0).center_y().radius(radius::MD).fill(t.card).opacity(fade)
+    let line = row().w_full().h(ROW_H).px(12.0).gap(8.0).center_y().radius(radius::MD).fill(t.card).opacity(fade)
         .hover_fill(Color::srgb(0x252528)).hover_motion(tween(0.1), tween(0.16))
-        .child(open).child(buttons)
+        .child(open).child(buttons);
+    with_menu(line, dir)
 }
 
 /// Column names, laid out with the same widths as `line`.

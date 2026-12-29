@@ -73,6 +73,16 @@ pub(crate) fn summary(s: &State) -> El {
     hero.child(timeline(s))
 }
 
+/// One scan in words: when, how much, and what changed since the one before.
+pub(crate) fn about(s: &State, i: usize) -> String {
+    let scan = &s.scans[i];
+    let change = match i.checked_sub(1).map(|before| &s.scans[before]) {
+        Some(before) => format!("{} since {}", signed(scan.total as i64 - before.total as i64), before.when),
+        None => "first scan".into(),
+    };
+    format!("{} · {} · {change}", scan.when, size(scan.total))
+}
+
 const BAR_H: f32 = 36.0;
 
 /// One bar per scan. Pressing one compares it with the latest.
@@ -100,8 +110,16 @@ fn timeline(s: &State) -> El {
         } else {
             raised()
         };
-        let label = format!("{} · {}", scan.when, size(scan.total));
-        let mut slot = el().key(format!("scan-{}", scan.id)).size(w, BAR_H).help(label.clone())
+        let (id, label) = (scan.id, about(s, i));
+        let mut slot = el().key(format!("scan-{}", scan.id)).size(w, BAR_H)
+            .on_hover_change(move |s: &mut State, inside, _| {
+                // Going from bar to bar, the new one may be entered before the old one is left.
+                if inside {
+                    s.pointed = Some(id);
+                } else if s.pointed == Some(id) {
+                    s.pointed = None;
+                }
+            })
             .child(el().absolute(0.0, BAR_H - h).size(w, h).radius(4.0).fill(fill));
         if i + 1 < s.scans.len() {
             slot = pressable(slot.role("button").label(label))
@@ -117,8 +135,13 @@ fn timeline(s: &State) -> El {
     let date = |scan: Option<&db::Scan>| {
         text(scan.map_or_else(String::new, |x| x.when.clone())).font(hand(15.0)).color(t.text_secondary)
     };
-    let caption = format!("{} – {} · click a bar to compare with the latest", size(low), size(high));
+    let pointed = s.pointed.and_then(|id| s.scans.iter().position(|scan| scan.id == id));
+    let caption = pointed.map_or_else(
+        || format!("{} – {} · click a bar to compare with the latest", size(low), size(high)),
+        |i| about(s, i),
+    );
+    let color = if pointed.is_some() { t.text } else { t.text_secondary };
     col().w_full().gap(2.0)
         .child(row().w_full().justify_center().center_y().gap(8.0).child(date(shown.first())).child(bars).child(date(shown.last())))
-        .child(centred(text(caption).font(hand(15.0)).color(t.text_secondary)))
+        .child(centred(text(caption).font(hand(15.0)).color(color)))
 }

@@ -102,6 +102,7 @@ fn follow(app: &AppHandle<State>) -> Result<(), String> {
         let (lines, low) = alerts::status(&db_path);
         let free = actions::disk_space(&db::home()).map_or(String::new(), |(free, _)| format!("{} GB", free >> 30));
         let agents = [DAILY_SCAN, AT_LOGIN].map(|plist| login_item::status_with(&agent(plist)).is_enabled());
+        app.update(move |s, _| s.daily = Some(agents[0]));
         // Between two looks at the disk, follow a running scan.
         for _ in 0..30 {
             let (send, state) = channel();
@@ -150,18 +151,23 @@ fn pick(app: &AppHandle<State>, wake: &Sender<()>, id: &str) {
             app.open();
         }
         "scan" => app.update(|s, _| s.start_scan()),
-        "daily" => toggle(DAILY_SCAN, wake.clone()),
-        "login" => toggle(AT_LOGIN, wake.clone()),
+        "daily" => switch(DAILY_SCAN, None, wake.clone()),
+        "login" => switch(AT_LOGIN, None, wake.clone()),
         "quit" => app.quit(),
         _ => {}
     }
 }
 
+pub(crate) fn turn_on_daily(wake: Sender<()>) {
+    switch(DAILY_SCAN, Some(true), wake);
+}
+
+/// Turns an agent on or off, or the other way round when `on` is None.
 /// Off the main thread: macOS may take a while to answer.
-fn toggle(plist: &'static str, wake: Sender<()>) {
+fn switch(plist: &'static str, on: Option<bool>, wake: Sender<()>) {
     std::thread::spawn(move || {
         let agent = agent(plist);
-        let on = !login_item::status_with(&agent).is_enabled();
+        let on = on.unwrap_or_else(|| !login_item::status_with(&agent).is_enabled());
         let problem = match login_item::set_enabled_with(on, &agent) {
             Ok(status) if status.is_enabled() == on => None,
             // Turned off by hand in System Settings, which only the person can undo.

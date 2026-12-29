@@ -24,12 +24,13 @@ The banner is an illustration. The screenshots show the app on a made-up home fo
 
 | | |
 |---|---|
-| 📅 **Compare** | Pick two scanned days, or press a bar on the timeline |
+| 📅 **Compare** | Pick two scanned days, or press a bar on the timeline; point at a bar to see its date, total and change |
 | 🔢 **At a glance** | How much the folder grew or shrank, the folder that moved most, and how full the disk is |
 | 📈 **Biggest growth** | Where the new bytes sit, across all levels, without counting them twice |
 | 🟦 **Treemap** | Folders sized by what they hold now, marked ▲ or ▼ when they changed |
 | 📂 **Several folders** | Home plus any folder you add |
 | 🧹 **Cleanup** | Move a folder to the trash, list the trash, empty it |
+| 🖱️ **Right-click menu** | On macOS, on any folder in the list or treemap: open, show in Finder, Quick Look, copy the path, move to the trash |
 | ♻️ **Hints** | Marks caches and build folders that can be made again |
 | 🔔 **Alerts** | Desktop notification on 5 GB growth in about a day, under 10% free, or full within 7 days; each at most once a day |
 | 📌 **Tray or menu bar icon** | Free space, last scan, open the window, scan now |
@@ -65,7 +66,7 @@ Build `Disk Timeline.app` into `~/Applications`:
 scripts/macos-app.sh
 ```
 
-macOS hides protected folders and the Trash until you turn on Disk Timeline under System Settings › Privacy & Security › Full Disk Access. The app shows a button that opens that page. Without a signing certificate the permission has to be given again after each rebuild; set `CODESIGN_IDENTITY` to keep it.
+macOS hides protected folders and the Trash until you turn on Disk Timeline under System Settings › Privacy & Security › Full Disk Access. The first time you open the app, it walks you through this, the first scan and the daily scan. Without a signing certificate the permission has to be given again after each rebuild; set `CODESIGN_IDENTITY` to keep it.
 
 The menu bar icon appears with the app and stays when you close the window. Its menu has two switches, both off at first:
 

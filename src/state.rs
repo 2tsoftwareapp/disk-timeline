@@ -126,6 +126,10 @@ pub(crate) struct State {
     /// Which rows the list keeps.
     pub(crate) filter: Filter,
     pub(crate) waker: Option<Waker>,
+    /// The scan whose bar is under the pointer.
+    pub(crate) pointed: Option<i64>,
+    /// Whether the daily scan is on. None where the app cannot switch it.
+    pub(crate) daily: Option<bool>,
     /// Told when a scan starts, so the menu bar can follow it.
     pub(crate) scan_started: Option<Sender<()>>,
     /// The heading font has been handed to the text system.
@@ -342,6 +346,13 @@ impl State {
         self.error = actions::ask_disk_access().err();
     }
 
+    pub(crate) fn turn_on_daily(&mut self) {
+        #[cfg(target_os = "macos")]
+        if let Some(wake) = &self.scan_started {
+            crate::menu_bar::turn_on_daily(wake.clone());
+        }
+    }
+
     pub(crate) fn toggle_trash(&mut self) {
         self.show_trash = !self.show_trash;
         self.confirm_empty = None;
@@ -537,6 +548,12 @@ impl State {
             path.push(&self.items[i].change.name);
         }
         path
+    }
+
+    /// False for a directory that only the older scan has, or that went to the trash since.
+    pub(crate) fn present(&self, i: usize) -> bool {
+        let change = &self.items[i].change;
+        change.dir.is_none_or(|id| change.new > 0 && !self.trashed.contains(&id))
     }
 
     pub(crate) fn show(&mut self, i: usize) {

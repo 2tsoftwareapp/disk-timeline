@@ -1,9 +1,11 @@
 //! The page, put together from its parts.
 
+pub(crate) mod guide;
 pub(crate) mod header;
 pub(crate) mod hero;
 pub(crate) mod list;
 pub(crate) mod map;
+pub(crate) mod menu;
 pub(crate) mod range;
 pub(crate) mod trash;
 
@@ -12,6 +14,7 @@ use rune::tok::{radius, type_};
 use std::borrow::Cow;
 use crate::state::{State, View};
 use crate::theme::{EMPTY, ROW_H, danger, entering, hand, heading, size, theme};
+use crate::ui::guide::{guide, steps};
 use crate::ui::header::{gauge, header};
 use crate::ui::hero::summary;
 use crate::ui::list::line;
@@ -39,12 +42,15 @@ pub(crate) fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .child(text(format!("Error: {error}")).font(type_::BODY).color(t.text)),
         ));
     }
-    if s.blocked {
+    // Until there is a comparison to show, what is left to set up comes first.
+    let steps = if s.scans.len() < 2 && !s.show_trash { steps(s) } else { Vec::new() };
+    let guiding = steps.iter().any(|step| !step.done);
+    if s.blocked && !guiding {
         page = page.child(entering(
             row().key("blocked").w_full().padding(10.0).gap(12.0).center_y().radius(radius::MD).fill(t.card)
                 .child(col().grow(1.0).min_w(0.0).gap(2.0)
                     .child(text("Disk Timeline needs Full Disk Access").font(type_::BODY).color(t.text))
-                    .child(text("Without it, scans miss protected folders and the Trash. Turn it on in Settings, then reopen the app.")
+                    .child(text("Without it, scans miss protected folders and the Trash. Turn it on in Settings, then quit and reopen the app.")
                         .font(type_::LABEL).color(t.text_secondary)))
                 .child(quiet("allow", "Open Settings", State::ask_disk_access)),
         ));
@@ -55,6 +61,9 @@ pub(crate) fn view(s: &State, cx: &mut Cx<State>) -> El {
     if s.scans.len() < 2 {
         // With a comparison to show, the gauge sits beside the number instead.
         page = page.child(centred(gauge(s)));
+    }
+    if guiding {
+        return page.child(guide(steps));
     }
     match s.scans.len() {
         0 => return page.child(waiting(s, "No scans yet", "Press \"Scan now\" to start.".into())),
