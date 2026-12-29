@@ -1,0 +1,11 @@
+[package]
+name = "disk-timeline"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+rune = { git = "https://github.com/anomalyco/rune", rev = "61f4afda9cee2f3f47291b8aff297e8607adfb8b" }
+rusqlite = { version = "0.37", features = ["bundled"] }
+
+[profile.release]
+strip = true

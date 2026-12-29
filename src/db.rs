@@ -1,0 +1,442 @@
+//! Scan history in SQLite, and the per-level comparison of two scans.
+
+use crate::scan::{self, Dir};
+use rusqlite::{Connection, OptionalExtension, Result, params};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+pub struct Scan {
+    pub id: i64,
+    /// Unix seconds.
+    pub taken: i64,
+    /// Local time, ready to show.
+    pub when: String,
+    /// Local date as `YYYY-MM-DD`.
+    pub day: String,
+    pub total: u64,
+    /// Free bytes on the disk at scan time. None for scans made before it was recorded.
+    pub avail: Option<u64>,
+}
+
+#[derive(Clone)]
+pub struct Change {
+    /// None for the files directly in the directory.
+    pub dir: Option<i64>,
+    pub name: String,
+    pub old: u64,
+    pub new: u64,
+    pub partial: bool,
+}
+
+impl Change {
+    pub fn delta(&self) -> i64 {
+        self.new as i64 - self.old as i64
+    }
+}
+
+pub fn default_path() -> PathBuf {
+    if let Some(path) = std::env::var_os("DISK_TIMELINE_DB") {
+        return path.into();
+    }
+    let data = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).unwrap_or_else(|| home().join(".local/share"));
+    data.join("disk-timeline/db.sqlite")
+}
+
+/// The folders to watch: home, then the ones added by hand, kept one per line beside the database.
+pub fn roots(db_path: &Path, home: &Path) -> std::io::Result<Vec<PathBuf>> {
+    let mut roots = vec![home.to_path_buf()];
+    match std::fs::read_to_string(db_path.with_file_name("roots")) {
+        Ok(list) => roots.extend(list.lines().filter(|l| !l.is_empty()).map(PathBuf::from).filter(|r| r != home)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e),
+    }
+    Ok(roots)
+}
+
+/// `roots` as returned by `roots`: home comes first and is not written.
+pub fn save_roots(db_path: &Path, roots: &[PathBuf]) -> std::io::Result<()> {
+    if let Some(dir) = db_path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let list: String = roots.iter().skip(1).map(|r| format!("{}\n", r.display())).collect();
+    std::fs::write(db_path.with_file_name("roots"), list)
+}
+
+pub fn home() -> PathBuf {
+    std::env::var_os("HOME").expect("HOME is not set").into()
+}
+
+pub fn open(path: &Path) -> std::result::Result<Connection, Box<dyn std::error::Error>> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let db = Connection::open(path)?;
+    db.busy_timeout(Duration::from_secs(60))?;
+    db.execute_batch(
+        "PRAGMA journal_mode = WAL;
+         CREATE TABLE IF NOT EXISTS scans(id INTEGER PRIMARY KEY, taken INTEGER NOT NULL, root TEXT NOT NULL, total INTEGER NOT NULL);
+         CREATE TABLE IF NOT EXISTS dirs(id INTEGER PRIMARY KEY, parent INTEGER NOT NULL, name TEXT NOT NULL, UNIQUE(parent, name));
+         CREATE TABLE IF NOT EXISTS sizes(scan INTEGER NOT NULL, dir INTEGER NOT NULL, own INTEGER NOT NULL, total INTEGER NOT NULL,
+             partial INTEGER NOT NULL, PRIMARY KEY(scan, dir)) WITHOUT ROWID;",
+    )?;
+    // Free space on the disk at scan time. Databases made before it was recorded lack the column.
+    if db.prepare("SELECT avail FROM scans LIMIT 0").is_err() {
+        db.execute_batch("ALTER TABLE scans ADD COLUMN avail INTEGER")?;
+    }
+    Ok(db)
+}
+
+/// Scans `root` and stores the result. The database's own directory is left out.
+pub fn record(
+    db_path: &Path,
+    root: &Path,
+    progress: &mut dyn FnMut(u64),
+) -> std::result::Result<(), Box<dyn std::error::Error>> {
+    let root = root.canonicalize()?;
+    let mut db = open(db_path)?;
+    let data_dir = db_path.canonicalize()?.parent().map(Path::to_path_buf).unwrap_or_default();
+    let dirs = scan::scan(&root, &data_dir, progress)?;
+    let taken = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs() as i64;
+    let scan = save(&mut db, &dirs, taken)?;
+    // Only the forecast needs it, so a scan is not lost over it.
+    if let Ok((free, _)) = crate::actions::disk_space(&root) {
+        db.execute("UPDATE scans SET avail = ?1 WHERE id = ?2", params![free as i64, scan])?;
+    }
+    Ok(())
+}
+
+/// One transaction: an interrupted scan leaves nothing to compare against.
+fn save(db: &mut Connection, dirs: &[Dir], taken: i64) -> Result<i64> {
+    let tx = db.transaction()?;
+    tx.execute(
+        "INSERT INTO scans(taken, root, total) VALUES (?3, ?1, ?2)",
+        params![dirs[0].name, dirs[0].total as i64, taken],
+    )?;
+    let scan = tx.last_insert_rowid();
+    {
+        let mut add = tx.prepare("INSERT OR IGNORE INTO dirs(parent, name) VALUES (?1, ?2)")?;
+        let mut find = tx.prepare("SELECT id FROM dirs WHERE parent = ?1 AND name = ?2")?;
+        let mut size = tx.prepare("INSERT INTO sizes VALUES (?1, ?2, ?3, ?4, ?5)")?;
+        let mut ids: Vec<i64> = Vec::with_capacity(dirs.len());
+        for (i, d) in dirs.iter().enumerate() {
+            let parent = if i == 0 { 0 } else { ids[d.parent] };
+            add.execute(params![parent, d.name])?;
+            let id: i64 = find.query_row(params![parent, d.name], |r| r.get(0))?;
+            ids.push(id);
+            size.execute(params![scan, id, d.own as i64, d.total as i64, d.partial])?;
+        }
+    }
+    prune(&tx, &dirs[0].name, taken)?;
+    tx.commit()?;
+    Ok(scan)
+}
+
+/// Below this a directory is folded into its parent once its scan is a month old.
+const SMALL: i64 = 1 << 20;
+
+/// Keeps every scan of the current day, the last one of each day for 30 days, then the last one of each week.
+fn prune(db: &Connection, root: &str, now: i64) -> Result<()> {
+    let removed = db.execute(
+        "DELETE FROM scans WHERE root = ?1 AND id NOT IN (
+             SELECT max(id) FROM scans WHERE root = ?1 GROUP BY CASE
+                 WHEN date(taken, 'unixepoch', 'localtime') >= date(?2, 'unixepoch', 'localtime') THEN 'scan ' || id
+                 WHEN taken >= ?2 - 30 * 86400 THEN 'day ' || date(taken, 'unixepoch', 'localtime')
+                 ELSE 'week ' || CAST(julianday(date(taken, 'unixepoch', 'localtime')) / 7 AS INTEGER)
+             END)",
+        params![root, now],
+    )?;
+    // Weekly scans are kept forever, so they lose their small directories. The bytes move into the
+    // parent's own files, which keeps every total and every level adding up.
+    // CROSS JOIN makes SQLite start from one directory's children, not from every row of the scan.
+    // Only the ones not folded yet, or each run would rewrite every weekly scan.
+    let top = "SELECT id FROM dirs WHERE parent = 0";
+    let old = format!(
+        "SELECT id FROM scans WHERE root = ?1 AND taken < ?2 - 30 * 86400
+             AND EXISTS(SELECT 1 FROM sizes WHERE scan = scans.id AND total < {SMALL} AND dir NOT IN ({top}))"
+    );
+    db.execute(
+        &format!(
+            "UPDATE sizes SET own = own + IFNULL((SELECT sum(c.total) FROM dirs d CROSS JOIN sizes c ON c.scan = sizes.scan AND c.dir = d.id
+                 WHERE d.parent = sizes.dir AND c.total < {SMALL}), 0)
+             WHERE scan IN ({old}) AND (total >= {SMALL} OR dir IN ({top}))"
+        ),
+        params![root, now],
+    )?;
+    let stripped = db.execute(
+        &format!("DELETE FROM sizes WHERE total < {SMALL} AND scan IN ({old}) AND dir NOT IN ({top})"),
+        params![root, now],
+    )?;
+    if removed + stripped > 0 {
+        // SQLite reuses the freed pages, so the file stops growing without a VACUUM.
+        db.execute("DELETE FROM sizes WHERE scan NOT IN (SELECT id FROM scans)", [])?;
+        db.execute("DELETE FROM dirs WHERE id NOT IN (SELECT dir FROM sizes)", [])?;
+    }
+    Ok(())
+}
+
+/// Oldest first, only the scans of `root`.
+pub fn scans(db: &Connection, root: &str) -> Result<Vec<Scan>> {
+    db.prepare("SELECT id, strftime('%d/%m %H:%M', taken, 'unixepoch', 'localtime'), total, taken, strftime('%Y-%m-%d', taken, 'unixepoch', 'localtime'), avail FROM scans WHERE root = ?1 ORDER BY id")?
+        .query_map([root], |r| Ok(Scan { id: r.get(0)?, when: r.get(1)?, total: r.get::<_, i64>(2)? as u64, taken: r.get(3)?, day: r.get(4)?, avail: r.get::<_, Option<i64>>(5)?.map(|a| a as u64) }))?
+        .collect()
+}
+
+pub fn root_dir(db: &Connection, root: &str) -> Result<Option<i64>> {
+    db.query_row("SELECT id FROM dirs WHERE parent = 0 AND name = ?1", [root], |r| r.get(0)).optional()
+}
+
+/// The direct children of `dir` plus its own files, biggest growth first.
+pub fn changes(db: &Connection, dir: i64, old: i64, new: i64) -> Result<Vec<Change>> {
+    let mut rows: Vec<Change> = db
+        .prepare(
+            "SELECT d.id, d.name, IFNULL(a.total, 0), IFNULL(b.total, 0), IFNULL(a.partial, 0) OR IFNULL(b.partial, 0)
+             FROM dirs d
+             LEFT JOIN sizes a ON a.scan = ?2 AND a.dir = d.id
+             LEFT JOIN sizes b ON b.scan = ?3 AND b.dir = d.id
+             WHERE d.parent = ?1 AND (a.dir IS NOT NULL OR b.dir IS NOT NULL)",
+        )?
+        .query_map(params![dir, old, new], |r| {
+            Ok(Change {
+                dir: Some(r.get(0)?),
+                name: r.get(1)?,
+                old: r.get::<_, i64>(2)? as u64,
+                new: r.get::<_, i64>(3)? as u64,
+                partial: r.get(4)?,
+            })
+        })?
+        .collect::<Result<_>>()?;
+    let own = |scan: i64| -> Result<u64> {
+        let own: Option<i64> = db
+            .query_row("SELECT own FROM sizes WHERE scan = ?1 AND dir = ?2", [scan, dir], |r| r.get(0))
+            .optional()?;
+        Ok(own.unwrap_or(0) as u64)
+    };
+    let mut files = Change { dir: None, name: "File lẻ trong thư mục này".into(), old: own(old)?, new: own(new)?, partial: false };
+    // A month-old scan keeps its small folders inside its own files (see `prune`), so the newer side
+    // is folded the same way, or each of them would look new.
+    let folded: bool = db.query_row(
+        "SELECT taken < (SELECT max(taken) FROM scans WHERE root = o.root) - 30 * 86400 FROM scans o WHERE id = ?1",
+        [old],
+        |r| r.get(0),
+    )?;
+    if folded {
+        files.name = "File lẻ và thư mục nhỏ".into();
+        rows.retain(|r| {
+            let small = r.old == 0 && r.new < SMALL as u64;
+            if small {
+                files.new += r.new;
+            }
+            !small
+        });
+    }
+    rows.push(files);
+    rows.sort_by(|a, b| b.delta().cmp(&a.delta()).then_with(|| a.name.cmp(&b.name)));
+    Ok(rows)
+}
+
+/// A directory where growth sits, wherever it is in the tree.
+pub struct Hot {
+    /// From just below the root down to the directory; empty for the root itself.
+    pub chain: Vec<(i64, String)>,
+    /// Growth not already counted by a listed directory further down.
+    pub grew: u64,
+    pub size: u64,
+    pub partial: bool,
+}
+
+const HOT_FLOOR: i64 = 10 << 20;
+const HOT_ROWS: usize = 50;
+
+/// The places that grew between two scans, biggest first. No byte is counted twice: a directory
+/// is listed only for what its listed descendants do not explain. `total` is the root's growth.
+pub fn growth(db: &Connection, old: i64, new: i64, total: i64) -> Result<Vec<Hot>> {
+    let floor = HOT_FLOOR.max(total / HOT_ROWS as i64);
+    // A child is always inserted after its parent, so descending ids visit children first.
+    let mut query = db.prepare(
+        "SELECT d.id, d.parent, b.total, IFNULL(a.total, 0), b.partial
+         FROM sizes b LEFT JOIN sizes a ON a.scan = ?1 AND a.dir = b.dir CROSS JOIN dirs d ON d.id = b.dir
+         WHERE b.scan = ?2 AND b.total - IFNULL(a.total, 0) >= ?3 ORDER BY b.dir DESC",
+    )?;
+    let mut above = db.prepare("SELECT parent FROM dirs WHERE id = ?1")?;
+    // Only a directory that itself grew this much can be listed, so the rest are never read.
+    let mut rows = query.query([old, new, floor])?;
+    let mut listed: HashMap<i64, i64> = HashMap::new();
+    let mut found = Vec::new();
+    while let Some(r) = rows.next()? {
+        let (id, parent): (i64, i64) = (r.get(0)?, r.get(1)?);
+        let (size, before): (i64, i64) = (r.get(2)?, r.get(3)?);
+        let rest = size - before - listed.get(&id).copied().unwrap_or(0);
+        if rest >= floor {
+            found.push((id, rest as u64, size as u64, r.get::<_, bool>(4)?));
+            // Every ancestor, including ones the query skips, has these bytes explained.
+            let mut at = parent;
+            while at != 0 {
+                *listed.entry(at).or_default() += rest;
+                at = above.query_row([at], |r| r.get(0))?;
+            }
+        }
+    }
+    found.sort_by_key(|f| std::cmp::Reverse(f.1));
+    found.truncate(HOT_ROWS);
+    let mut up = db.prepare("SELECT parent, name FROM dirs WHERE id = ?1")?;
+    found
+        .into_iter()
+        .map(|(id, grew, size, partial)| {
+            let (mut chain, mut at) = (Vec::new(), id);
+            loop {
+                let (parent, name): (i64, String) = up.query_row([at], |r| Ok((r.get(0)?, r.get(1)?)))?;
+                if parent == 0 {
+                    break;
+                }
+                chain.push((at, name));
+                at = parent;
+            }
+            chain.reverse();
+            Ok(Hot { chain, grew, size, partial })
+        })
+        .collect()
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Forecast {
+    /// Only this many days have a free-space reading.
+    Waiting(usize),
+    NotFilling,
+    /// Days until `free` runs out at the recent rate.
+    Days(u64),
+}
+
+pub const FORECAST_DAYS: usize = 7;
+
+/// A straight line through the free space of the last scan of each day, over the last 30 days.
+pub fn forecast(scans: &[Scan], free: u64) -> Forecast {
+    let since = scans.last().map_or(0, |s| s.taken - 30 * 86400);
+    let mut days: Vec<(&str, f64, f64)> = Vec::new();
+    for scan in scans.iter().filter(|s| s.taken >= since) {
+        let Some(avail) = scan.avail else { continue };
+        let point = (scan.day.as_str(), scan.taken as f64 / 86400.0, avail as f64);
+        match days.last_mut() {
+            // Several scans in one day must not outweigh the other days.
+            Some(last) if last.0 == point.0 => *last = point,
+            _ => days.push(point),
+        }
+    }
+    if days.len() < FORECAST_DAYS {
+        return Forecast::Waiting(days.len());
+    }
+    let n = days.len() as f64;
+    let x = days.iter().map(|d| d.1).sum::<f64>() / n;
+    let y = days.iter().map(|d| d.2).sum::<f64>() / n;
+    let slope = days.iter().map(|d| (d.1 - x) * (d.2 - y)).sum::<f64>() / days.iter().map(|d| (d.1 - x).powi(2)).sum::<f64>();
+    if slope < 0.0 { Forecast::Days((free as f64 / -slope) as u64) } else { Forecast::NotFilling }
+}
+
+/// The newest scan old enough to stand for "a day ago", for a scan taken at `now`.
+pub fn day_before(scans: &[Scan], now: i64) -> Option<&Scan> {
+    scans.iter().rev().find(|s| s.taken <= now - 20 * 3600)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::os::unix::fs::{PermissionsExt, symlink};
+
+    struct Temp(PathBuf);
+
+    impl Temp {
+        fn new(name: &str) -> Self {
+            let dir = std::env::temp_dir().join(format!("disk-timeline-{}-{name}", std::process::id()));
+            fs::create_dir_all(dir.join("root")).unwrap();
+            Temp(dir.canonicalize().unwrap())
+        }
+    }
+
+    impl Drop for Temp {
+        fn drop(&mut self) {
+            let locked = self.0.join("root/locked");
+            let _ = fs::set_permissions(locked, fs::Permissions::from_mode(0o755));
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn file(path: &Path, len: usize) {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, vec![1u8; len]).unwrap();
+    }
+
+    #[test]
+    fn compares_two_scans_level_by_level() {
+        let t = Temp::new("diff");
+        let (root, db_path) = (t.0.join("root"), t.0.join("data/db.sqlite"));
+        file(&root.join("grown/a"), 4096);
+        file(&root.join("gone/a"), 8192);
+        record(&db_path, &root, &mut |_| {}).unwrap();
+
+        file(&root.join("grown/deep/b"), 1 << 20);
+        fs::remove_dir_all(root.join("gone")).unwrap();
+        file(&root.join("new/c"), 65536);
+        record(&db_path, &root, &mut |_| {}).unwrap();
+
+        let db = open(&db_path).unwrap();
+        let root_name = root.to_str().unwrap();
+        let all = scans(&db, root_name).unwrap();
+        let top = root_dir(&db, root_name).unwrap().unwrap();
+        let rows = changes(&db, top, all[0].id, all[1].id).unwrap();
+        let get = |name: &str| rows.iter().find(|r| r.name == name).unwrap();
+        assert!(get("grown").delta() >= 1 << 20);
+        assert_eq!(get("new").old, 0);
+        assert_eq!(get("gone").new, 0);
+        assert_eq!(rows[0].name, "grown");
+        let sum: i64 = rows.iter().map(Change::delta).sum();
+        assert_eq!(sum, all[1].total as i64 - all[0].total as i64);
+
+        let inner = changes(&db, get("grown").dir.unwrap(), all[0].id, all[1].id).unwrap();
+        assert!(inner.iter().any(|r| r.name == "deep" && r.old == 0 && r.new >= 1 << 20));
+    }
+
+    #[test]
+    fn prunes_to_one_scan_per_day_then_per_week() {
+        let t = Temp::new("prune");
+        let mut db = open(&t.0.join("data/db.sqlite")).unwrap();
+        let dir = |parent, name: &str| Dir { parent, name: name.into(), own: 1, total: 1, partial: false };
+        // Noon UTC, so two scans an hour apart share a local day.
+        let day = |n: i64| 20_000 * 86400 + 43200 + n * 86400;
+        // A directory seen only by a scan that gets pruned.
+        save(&mut db, &[dir(0, "/r"), dir(0, "short-lived")], day(0)).unwrap();
+        for n in 0..100 {
+            save(&mut db, &[dir(0, "/r")], day(n) + 3600).unwrap();
+        }
+        save(&mut db, &[dir(0, "/r")], day(99) + 7200).unwrap();
+
+        let kept = scans(&db, "/r").unwrap();
+        let ages: Vec<i64> = kept.iter().map(|s| (day(99) + 7200 - s.taken) / 86400).collect();
+        // Both of today's scans, then days 1..=29 (day 30 is just over the limit), then weekly.
+        assert_eq!(ages.iter().filter(|&&a| a == 0).count(), 2);
+        assert!((1..30).all(|d| ages.contains(&d)));
+        let old = ages.iter().filter(|&&a| a >= 30).count();
+        assert!((10..=12).contains(&old), "about one a week over 70 days, got {old}");
+        let count = |sql: &str| db.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
+        assert_eq!(count("SELECT count(*) FROM sizes"), kept.len() as i64);
+        assert_eq!(count("SELECT count(*) FROM dirs"), 1);
+    }
+
+    #[test]
+    fn skips_symlinks_counts_hardlinks_once_and_flags_unreadable() {
+        let t = Temp::new("edge");
+        let root = t.0.join("root");
+        file(&t.0.join("outside/big"), 1 << 20);
+        file(&root.join("a/one"), 1 << 20);
+        fs::hard_link(root.join("a/one"), root.join("a/two")).unwrap();
+        symlink(t.0.join("outside"), root.join("link")).unwrap();
+        file(&root.join("locked/x"), 10);
+        fs::set_permissions(root.join("locked"), fs::Permissions::from_mode(0o000)).unwrap();
+
+        let dirs = scan::scan(&root, &t.0.join("data"), &mut |_| {}).unwrap();
+        assert!(dirs.iter().all(|d| d.name != "link"));
+        assert!(dirs[0].total < 2 << 20, "hardlink or symlink counted twice: {}", dirs[0].total);
+        assert!(dirs.iter().any(|d| d.name == "locked" && d.partial));
+        assert!(dirs[0].partial);
+    }
+}

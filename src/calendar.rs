@@ -1,0 +1,63 @@
+//! The little date arithmetic the range picker needs. Days are `YYYY-MM-DD` strings, which sort
+//! in date order.
+
+pub fn month_len(year: i32, month: u32) -> u32 {
+    match month {
+        2 if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    }
+}
+
+/// Weekday of the 1st of the month, Monday = 0 (Sakamoto's method).
+pub fn first_weekday(year: i32, month: u32) -> u32 {
+    const SHIFT: [i32; 12] = [0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4];
+    let y = if month < 3 { year - 1 } else { year };
+    let sunday_based = (y + y / 4 - y / 100 + y / 400 + SHIFT[month as usize - 1] + 1).rem_euclid(7);
+    (sunday_based as u32 + 6) % 7
+}
+
+/// The month `by` months away.
+pub fn shift(year: i32, month: u32, by: i32) -> (i32, u32) {
+    let months = year * 12 + month as i32 - 1 + by;
+    (months.div_euclid(12), months.rem_euclid(12) as u32 + 1)
+}
+
+pub fn day(year: i32, month: u32, date: u32) -> String {
+    format!("{year:04}-{month:02}-{date:02}")
+}
+
+/// Year and month of a `YYYY-MM-DD` day.
+pub fn month_of(day: &str) -> Option<(i32, u32)> {
+    Some((day.get(0..4)?.parse().ok()?, day.get(5..7)?.parse().ok()?))
+}
+
+/// Indices of the two scans a range of days compares: the last scan by the end of each day. A
+/// range that starts before the first scan, or on a single day, starts from the first scan in it.
+/// `days` is one entry per scan, oldest first.
+pub fn scans_between(days: &[&str], a: &str, b: &str) -> Option<(usize, usize)> {
+    let (a, b) = if a <= b { (a, b) } else { (b, a) };
+    let by_end_of_a = days.iter().rposition(|d| *d <= a).filter(|_| a != b);
+    let old = by_end_of_a.or_else(|| days.iter().position(|d| *d >= a))?;
+    let new = days.iter().rposition(|d| *d <= b)?;
+    (old < new).then_some((old, new))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn month_grid_and_range() {
+        // 1 December 2026 is a Tuesday.
+        assert_eq!(first_weekday(2026, 12), 1);
+        assert_eq!((month_len(2028, 2), month_len(2026, 2)), (29, 28));
+        let days = ["2026-12-28", "2026-12-29", "2026-12-29"];
+        assert_eq!(scans_between(&days, "2026-12-29", "2026-12-28"), Some((0, 2)));
+        assert_eq!(scans_between(&days, "2026-12-29", "2026-12-29"), Some((1, 2)));
+        assert_eq!(scans_between(&days, "2026-12-28", "2026-12-28"), None);
+        assert_eq!(scans_between(&days, "2026-12-01", "2026-12-29"), Some((0, 2)));
+        assert_eq!(scans_between(&days, "2026-11-01", "2026-11-30"), None);
+    }
+}
