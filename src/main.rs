@@ -243,10 +243,14 @@ mod tests {
     #[test]
     fn a_menu_near_the_corner_stays_in_the_window() {
         let (mut rt, dir) = compared("corner");
+        // On ext4 a folder takes 4 KB itself, which gives the loose files a sliver in the corner.
+        std::fs::write(dir.join("root/loose"), [1u8; 4096]).unwrap();
+        db::record(&rt.state.db_path, &rt.state.root, &mut |_| {}).unwrap();
+        rt.state.reload();
         press(&mut rt, "view-map");
-        // The one tile reaches down to the corner.
-        rt.secondary_down(940.0, 735.0);
-        rt.secondary_up(940.0, 735.0);
+        // Just left of that sliver, on the one big tile.
+        rt.secondary_down(920.0, 725.0);
+        rt.secondary_up(920.0, 725.0);
         settle(&mut rt);
         let (x, y) = rt.find("menu-trash").unwrap();
         assert!(x < 850.0 && y < 740.0, "{x} {y}");
