@@ -1,6 +1,5 @@
 //! Recognize folders that tools can make again from project files, markers, or cache locations.
 
-use std::cell::OnceCell;
 use std::ffi::OsStr;
 use std::fs::{self, File, Metadata};
 use std::io::{BufRead, BufReader, Read};
@@ -10,7 +9,7 @@ use std::path::{Component, Path};
 pub struct Kind {
     /// What a person would call it, such as "Rust build output".
     pub name: &'static str,
-    /// What brings it back, to follow "comes back": "when you build".
+    /// What brings it back, to follow "made again": "when you build".
     pub back: &'static str,
 }
 
@@ -169,61 +168,151 @@ pub fn of(path: &Path) -> Option<Kind> {
 }
 
 fn of_in(path: &Path, home: &Path) -> Option<Kind> {
+    // A relative path can hide the ancestors that determine whether the folder is safe.
+    if !path.is_absolute() {
+        return None;
+    }
     let name = path.file_name()?;
     let parent = path.parent()?;
-    let checked = OnceCell::new();
-    let plain = || *checked.get_or_init(|| unlinked_directory(path));
-    let named = |expected: &str| {
-        name_candidate(name, expected.as_ref())
-            && plain()
-            && (name == expected || same_location(path, &path.with_file_name(expected)))
-    };
-
-    for &(folder, manifests, result) in PROJECT_FOLDERS {
-        if named(folder)
-            && manifests
-                .iter()
-                .any(|manifest| regular_file(&parent.join(manifest)))
-        {
-            return Some(result);
-        }
-    }
-    if named("obj") && has_dotnet_project(parent) {
-        return Some(kind(".NET intermediate files", "when you build"));
-    }
-    if named("__pycache__") && has_bytecode(path) {
-        return Some(kind("Python bytecode", "when Python imports modules"));
+    if !unlinked_directory(path) {
+        return None;
     }
 
     if home.is_absolute() {
         for &(relative, result) in HOME_FOLDERS.iter().chain(PLATFORM_FOLDERS) {
             let leaf = relative.rsplit('/').next().unwrap();
-            if name_candidate(name, leaf.as_ref())
-                && plain()
-                && same_location(path, &home.join(relative))
-            {
+            if name_candidate(name, leaf.as_ref()) && same_location(path, &home.join(relative)) {
                 return Some(result);
             }
         }
     }
 
-    // These markers can identify folders with any name.
-    if !plain() {
+    if path.ancestors().any(is_bundle)
+        || parent
+            .ancestors()
+            .any(|dir| directory_named(dir, "node_modules"))
+    {
         return None;
     }
-    if regular_file(&path.join("pyvenv.cfg")) {
-        return Some(kind(
-            "Python virtual environment",
-            "when you run your environment setup",
-        ));
-    }
-    if separate_cmake_build(path) {
-        return Some(kind("CMake build files", "when CMake configures the build"));
+
+    if project_location(path, parent, home) {
+        for &(folder, manifests, result) in PROJECT_FOLDERS {
+            if directory_named(path, folder)
+                && manifests
+                    .iter()
+                    .any(|manifest| regular_file(&parent.join(manifest)))
+            {
+                return Some(result);
+            }
+        }
+        if directory_named(path, "obj") && has_dotnet_project(parent) {
+            return Some(kind(".NET intermediate files", "when you build"));
+        }
+        if directory_named(path, "__pycache__") && has_bytecode(path) {
+            return Some(kind("Python bytecode", "when Python imports modules"));
+        }
+        if regular_file(&path.join("pyvenv.cfg")) && has_python_manifest(parent) {
+            return Some(kind(
+                "Python virtual environment",
+                "when you install from the project's package list",
+            ));
+        }
+        if separate_cmake_build(path) {
+            return Some(kind("CMake build files", "when CMake configures the build"));
+        }
     }
     if cache_tag(path) {
         return Some(kind("Cache", "when the tool needs it"));
     }
     None
+}
+
+fn directory_named(path: &Path, expected: &str) -> bool {
+    let Some(name) = path.file_name() else {
+        return false;
+    };
+    name == expected
+        || (name_candidate(name, expected.as_ref())
+            && same_location(path, &path.with_file_name(expected)))
+}
+
+fn is_bundle(path: &Path) -> bool {
+    const EXTENSIONS: &[&str] = &[
+        "app",
+        "appex",
+        "bundle",
+        "component",
+        "driver",
+        "framework",
+        "kext",
+        "mdimporter",
+        "plugin",
+        "prefPane",
+        "qlgenerator",
+        "saver",
+        "service",
+        "systemextension",
+        "xpc",
+    ];
+    path.extension().is_some_and(|extension| {
+        EXTENSIONS.iter().any(|&expected| {
+            extension == expected
+                || (name_candidate(extension, expected.as_ref())
+                    && same_location(path, &path.with_extension(expected)))
+        })
+    })
+}
+
+fn project_location(path: &Path, parent: &Path, home: &Path) -> bool {
+    const INSTALL_DIRS: &[&str] = &[
+        "Applications",
+        "Library",
+        "System",
+        "bin",
+        "etc",
+        "lib",
+        "lib32",
+        "lib64",
+        "libexec",
+        "opt",
+        "sbin",
+        "snap",
+        "usr",
+        "Program Files",
+        "Program Files (x86)",
+        "ProgramData",
+        "Windows",
+    ];
+    for dir in parent.ancestors() {
+        let Some(name) = dir.file_name() else {
+            continue;
+        };
+        if home.is_absolute()
+            && home
+                .file_name()
+                .is_some_and(|leaf| name_candidate(name, leaf))
+            && same_location(dir, home)
+        {
+            break;
+        }
+        if name.as_encoded_bytes().starts_with(b".")
+            || INSTALL_DIRS
+                .iter()
+                .any(|expected| directory_named(dir, expected))
+        {
+            return false;
+        }
+        if directory_named(dir, "AppData") {
+            let temp = dir.join("Local/Temp");
+            if !path
+                .ancestors()
+                .any(|ancestor| same_location(ancestor, &temp))
+            {
+                return false;
+            }
+        }
+    }
+    true
 }
 
 fn name_candidate(actual: &OsStr, expected: &OsStr) -> bool {
@@ -303,6 +392,35 @@ fn unlinked_directory(path: &Path) -> bool {
 
 fn regular_file(path: &Path) -> bool {
     plain_metadata(path).is_some_and(|meta| meta.is_file())
+}
+
+fn has_python_manifest(parent: &Path) -> bool {
+    let is_requirements = |name: &OsStr| {
+        let bytes = name.as_encoded_bytes();
+        bytes.starts_with(b"requirements") && bytes.ends_with(b".txt")
+    };
+    [
+        "requirements.txt",
+        "pyproject.toml",
+        "Pipfile",
+        "setup.py",
+        "setup.cfg",
+        "environment.yml",
+        "uv.lock",
+    ]
+    .iter()
+    .any(|manifest| regular_file(&parent.join(manifest)))
+        || fs::read_dir(parent)
+            .into_iter()
+            .flatten()
+            .filter_map(Result::ok)
+            .any(|entry| {
+                let mut name = entry.file_name();
+                if cfg!(any(windows, target_os = "macos")) && !is_requirements(&name) {
+                    name.make_ascii_lowercase();
+                }
+                is_requirements(&name) && regular_file(&parent.join(name))
+            })
 }
 
 fn has_dotnet_project(parent: &Path) -> bool {
@@ -488,7 +606,32 @@ mod tests {
         let env = tree.dir("example-env");
         assert_eq!(tree.name(&env), None);
         fs::write(env.join("pyvenv.cfg"), "home = /python\n").unwrap();
-        assert_eq!(tree.name(&env), Some("Python virtual environment"));
+        assert_eq!(tree.name(&env), None);
+        fs::create_dir(tree.0.join("requirements-directory.txt")).unwrap();
+        assert_eq!(tree.name(&env), None);
+        for manifest in [
+            "requirements.txt",
+            "requirements-dev.txt",
+            "pyproject.toml",
+            "Pipfile",
+            "setup.py",
+            "setup.cfg",
+            "environment.yml",
+            "uv.lock",
+        ] {
+            let manifest = tree.0.join(manifest);
+            fs::write(&manifest, "").unwrap();
+            assert_eq!(
+                of_in(&env, &tree.0),
+                Some(kind(
+                    "Python virtual environment",
+                    "when you install from the project's package list"
+                )),
+                "{}",
+                manifest.display(),
+            );
+            fs::remove_file(manifest).unwrap();
+        }
 
         let bytecode = tree.dir("__pycache__");
         fs::write(bytecode.join("readme.txt"), "").unwrap();
@@ -496,6 +639,120 @@ mod tests {
         assert_eq!(tree.name(&bytecode), None);
         fs::write(bytecode.join("app.cpython-313.pyc"), "").unwrap();
         assert_eq!(tree.name(&bytecode), Some("Python bytecode"));
+    }
+
+    #[test]
+    fn installed_node_packages_and_nested_projects_are_unclassified() {
+        let tree = Tree::new();
+        let matches = [
+            ".vscode/extensions/x",
+            "Applications/X.app/Contents/Resources/app",
+            ".nvm/versions/node/v22/lib/node_modules/x",
+            "AppData/Local/Programs/X/resources/app",
+            "project/node_modules/x",
+        ]
+        .map(|relative| {
+            let path = tree.dir(&format!("{relative}/node_modules"));
+            fs::write(path.parent().unwrap().join("package.json"), "{}").unwrap();
+            (relative, tree.name(&path))
+        });
+        assert!(
+            matches.iter().all(|(_, kind)| kind.is_none()),
+            "{matches:?}"
+        );
+    }
+
+    #[test]
+    fn installed_and_manual_python_environments_are_unclassified() {
+        let tree = Tree::new();
+        let matches = [
+            ".local/pipx/venvs/x",
+            ".local/share/pipx/venvs/x",
+            ".local/share/uv/tools/x",
+            ".virtualenvs/x",
+        ]
+        .map(|relative| {
+            let path = tree.dir(relative);
+            fs::write(path.join("pyvenv.cfg"), "home = /python\n").unwrap();
+            if !relative.starts_with(".virtualenvs/") {
+                fs::write(path.parent().unwrap().join("pyproject.toml"), "").unwrap();
+            }
+            (relative, tree.name(&path))
+        });
+        assert!(
+            matches.iter().all(|(_, kind)| kind.is_none()),
+            "{matches:?}"
+        );
+    }
+
+    #[test]
+    fn other_installed_project_output_is_unclassified() {
+        let tree = Tree::new();
+        let bytecode = tree.dir("opt/tool/__pycache__");
+        fs::write(bytecode.join("tool.pyc"), "").unwrap();
+        let obj = tree.dir("Program Files (x86)/tool/obj");
+        fs::write(obj.parent().unwrap().join("Tool.csproj"), "").unwrap();
+        let build = tree.dir("Library/tool/source/generated");
+        let source = build.parent().unwrap();
+        fs::write(source.join("CMakeLists.txt"), "").unwrap();
+        fs::write(
+            build.join("CMakeCache.txt"),
+            format!(
+                "CMAKE_CACHEFILE_DIR:INTERNAL={}\nCMAKE_HOME_DIRECTORY:INTERNAL={}\n",
+                build.display(),
+                source.display(),
+            ),
+        )
+        .unwrap();
+        assert_eq!(
+            [tree.name(&bytecode), tree.name(&obj), tree.name(&build)],
+            [None; 3]
+        );
+    }
+
+    #[test]
+    fn cache_tags_allow_hidden_and_system_paths_but_exclude_bundles_and_nested_dependencies() {
+        let tree = Tree::new();
+        let matches = [
+            "Library/.tool/cache",
+            "X.app",
+            "X.framework/cache",
+            "X.bundle/cache",
+            "X.plugin/cache",
+            "project/node_modules/x/cache",
+        ]
+        .map(|relative| {
+            let path = tree.dir(relative);
+            fs::write(
+                path.join("CACHEDIR.TAG"),
+                b"Signature: 8a477f597d28d172789f06886806bc55",
+            )
+            .unwrap();
+            tree.name(&path)
+        });
+        assert_eq!(matches, [Some("Cache"), None, None, None, None, None]);
+    }
+
+    #[test]
+    fn project_scope_starts_below_home_only_for_paths_under_home() {
+        let tree = Tree::new();
+        let home = tree.dir(".homes/Library/home");
+        let project = tree.dir(".homes/Library/home/project/.venv");
+        fs::write(project.join("pyvenv.cfg"), "").unwrap();
+        fs::write(project.parent().unwrap().join("requirements.txt"), "").unwrap();
+        assert_eq!(tree.name(&project), None);
+        assert_eq!(
+            of_in(&project, &home).unwrap().name,
+            "Python virtual environment"
+        );
+
+        let outside = tree.dir("usr/local/tool/node_modules");
+        fs::write(outside.parent().unwrap().join("package.json"), "{}").unwrap();
+        assert_eq!(of_in(&outside, &home), None);
+
+        let temp = tree.dir("AppData/Local/Temp/project/node_modules");
+        fs::write(temp.parent().unwrap().join("package.json"), "{}").unwrap();
+        assert_eq!(of_in(&temp, &home).unwrap().name, "Node packages");
     }
 
     #[test]
@@ -598,6 +855,7 @@ mod tests {
         let tree = Tree::new();
         let real = tree.dir("real");
         fs::write(real.join("pyvenv.cfg"), "").unwrap();
+        fs::write(tree.0.join("requirements.txt"), "").unwrap();
         let folder_link = tree.0.join("folder-link");
         symlink(&real, &folder_link).unwrap();
         assert_eq!(tree.name(&folder_link), None);

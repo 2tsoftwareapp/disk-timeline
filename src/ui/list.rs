@@ -130,7 +130,7 @@ pub(crate) fn line(s: &State, i: usize) -> El {
     if gone {
         name.push_str(&format!("  (moved to {BIN})"));
     } else if let Some(kind) = s.items[i].kind {
-        name.push_str(&format!("  · {}, comes back {}", kind.name, kind.back));
+        name.push_str(&format!("  · {}, made again {}", kind.name, kind.back));
     }
     let name_color = if gone || dir.is_none() { t.text_secondary } else { t.text };
     let open = row().key("open").grow(1.0).min_w(0.0).h(ROW_H).gap(12.0).center_y()

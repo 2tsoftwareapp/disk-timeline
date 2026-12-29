@@ -293,6 +293,8 @@ impl State {
         self.measure_trash();
         self.play();
         self.played = self.scans.get(self.old).zip(self.scans.get(self.new)).map(|(a, b)| (a.id, b.id));
+        // A page chosen before the window was ready could not start its work.
+        self.open_addon();
     }
 
     /// Takes in whatever background work finished. True when the page has to be drawn again.
