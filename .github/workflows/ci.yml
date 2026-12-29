@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, windows]
   pull_request:
 
 permissions:
@@ -18,7 +18,7 @@ jobs:
       fail-fast: false
       matrix:
         # The app needs macOS 15 for its trash tool.
-        os: [ubuntu-latest, macos-15]
+        os: [ubuntu-latest, macos-15, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -31,3 +31,27 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --locked
       - run: cargo clippy --locked --all-targets
+
+      # The rest is about the system itself, which these tests and the setup change.
+      - if: runner.os == 'Windows'
+        run: cargo test --locked -- --ignored --test-threads=1
+      - if: runner.os == 'Windows'
+        run: cargo build --release --locked
+      - name: Build the setup
+        if: runner.os == 'Windows'
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup --no-progress -y }
+          & $iscc /Q scripts\windows-setup.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Install, scan, open and uninstall
+        if: runner.os == 'Windows'
+        run: scripts\windows-check.ps1
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Windows' && !cancelled()
+        with:
+          name: windows
+          path: |
+            target/Disk-Timeline-Setup.exe
+            target/check/*.png
+          if-no-files-found: ignore

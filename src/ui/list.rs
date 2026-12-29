@@ -2,6 +2,7 @@
 
 use rune::{Align, Color, El, Side, Spring, col, el, icon, row, text};
 use rune::tok::{radius, type_};
+use crate::actions::BIN;
 use crate::icons;
 use crate::state::{Filter, State, View};
 use crate::theme::{ROW_H, accent, danger, delta_color, heading, heat, raised, signed, size, theme, tween};
@@ -127,7 +128,7 @@ pub(crate) fn line(s: &State, i: usize) -> El {
         name.push_str("  ⚠ not fully readable");
     }
     if gone {
-        name.push_str("  (moved to trash)");
+        name.push_str(&format!("  (moved to {BIN})"));
     } else if s.items[i].rebuildable {
         name.push_str("  · can be rebuilt");
     }
@@ -168,7 +169,7 @@ pub(crate) fn line(s: &State, i: usize) -> El {
             buttons = buttons.child(if s.confirm == dir {
                 button("trash", "Delete?", danger(), danger(), trash)
             } else {
-                icon_button("trash", "Delete (move to trash)", &icons::TRASH, trash)
+                icon_button("trash", &format!("Delete (move to {BIN})"), &icons::TRASH, trash)
             });
         }
     }

@@ -156,7 +156,7 @@ fn long_names_push_nothing_out_of_the_window() {
     std::fs::create_dir_all(root.join(long("d")).join(long("e")).join(long("f"))).unwrap();
     std::fs::write(root.join(long("d")).join(long("n")), vec![1u8; 1 << 20]).unwrap();
     std::fs::write(root.join(long("d")).join(long("e")).join(long("f")).join("deep"), vec![1u8; 1 << 20]).unwrap();
-    let root = root.canonicalize().unwrap();
+    let root = crate::disk::canonical(&root).unwrap();
     for _ in 0..2 {
         db::record(&db_path, &root, &mut |_| {}).unwrap();
     }

@@ -1,10 +1,10 @@
 //! Finds files with the same content. Reads file contents, so it only runs when asked for.
 
+use crate::disk;
 use crate::scan::FILE_FLOOR;
 use std::collections::{BTreeMap, HashSet};
 use std::fs::File;
 use std::io::Read;
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
@@ -73,9 +73,13 @@ pub fn find(paths: Vec<PathBuf>, stop: &AtomicBool, progress: &mut dyn FnMut(u64
     let mut by_size: BTreeMap<u64, Vec<Candidate>> = BTreeMap::new();
     for path in paths {
         let Ok(meta) = std::fs::symlink_metadata(&path) else { continue };
-        let bytes = meta.blocks() * 512;
+        if !meta.is_file() {
+            continue;
+        }
+        let Ok(place) = disk::place(&path) else { continue };
+        let bytes = place.bytes;
         // A file that lives in the cloud has no blocks here, and reading it would download it.
-        if meta.is_file() && bytes >= FILE_FLOOR && seen.insert((meta.dev(), meta.ino())) {
+        if bytes >= FILE_FLOOR && seen.insert(place.id) {
             by_size.entry(meta.len()).or_default().push(Candidate { path, len: meta.len(), bytes });
         }
     }

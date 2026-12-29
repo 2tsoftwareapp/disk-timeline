@@ -1,7 +1,7 @@
 //! The desktop tools the app hands work to.
 
+use crate::disk;
 use crate::settings::Settings;
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -40,12 +40,16 @@ pub fn once_a_day(db_path: &Path, key: &str, send: impl FnOnce() -> Result<(), S
 pub fn warn_if_nearly_full(db_path: &Path, path: &Path, settings: &Settings) -> Result<(), String> {
     let (free, size) = disk_space(path)?;
     if settings.nearly_full(free, size) {
-        let device = std::fs::metadata(path).map_err(|e| format!("{}: {e}", path.display()))?.dev();
+        let (device, _) = disk::place(path).map_err(|e| format!("{}: {e}", path.display()))?.id;
         let body = format!("{}: {} GB free. Open Disk Timeline to see which folders are growing.", path.display(), free >> 30);
         notify_daily(db_path, &format!("full-{device}"), "Disk almost full", &body)?;
     }
     Ok(())
 }
+
+/// What the system calls the place deleted things go to, inside a sentence and at its start.
+pub const BIN: &str = if cfg!(windows) { "Recycle Bin" } else { "trash" };
+pub const BIN_TITLE: &str = if cfg!(windows) { "Recycle Bin" } else { "Trash" };
 
 pub struct TrashItem {
     pub uri: String,

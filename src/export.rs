@@ -1,12 +1,13 @@
 //! A comparison of two scans as CSV, JSON or a page to read in the browser.
 
 use crate::db::{self, Hot, Scan};
+use crate::disk;
 use crate::files::{self, FileRow, Folders, Status, TypeRow};
 use crate::rules::LeftOut;
 use crate::theme::{signed, size};
 use rusqlite::{Connection, Result, params};
 use std::fmt::Write;
-use std::path::{Path, PathBuf};
+use std::path::{MAIN_SEPARATOR_STR, Path, PathBuf};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Format {
@@ -180,7 +181,7 @@ fn html(db: &Connection, root: &Path, old: &Scan, new: &Scan) -> Result<String> 
         rows.sort_by_key(|r| std::cmp::Reverse(r.delta().abs()));
         parts += &table("Top level", "Folder", rows.into_iter().map(|r| (r.name.clone(), r.delta(), r.new)));
     }
-    let hot = |h: Hot| (h.chain.iter().map(|c| c.1.as_str()).collect::<Vec<_>>().join("/"), h.grew as i64, h.size);
+    let hot = |h: Hot| (h.chain.iter().map(|c| c.1.as_str()).collect::<Vec<_>>().join(MAIN_SEPARATOR_STR), h.grew as i64, h.size);
     let named = |(name, grew, now): (String, i64, u64)| (if name.is_empty() { "Many small folders".into() } else { name }, grew, now);
     parts += &table("Biggest growth, without counting anything twice", "Folder", db::growth(db, old.id, new.id, delta)?.into_iter().map(hot).map(named));
     if old.detailed && new.detailed {
@@ -226,8 +227,8 @@ pub fn run(args: &[String]) -> std::result::Result<(), String> {
         }
     }
     let format = format.ok_or(USAGE)?;
-    let root = dir.unwrap_or_else(db::home);
-    let root = root.canonicalize().map_err(|e| format!("{}: {e}", root.display()))?;
+    let root = dir.unwrap_or_else(disk::home);
+    let root = disk::canonical(&root).map_err(|e| format!("{}: {e}", root.display()))?;
     let db = db::open(&db::default_path()).map_err(|e| e.to_string())?;
     let scans = db::scans(&db, &root.to_string_lossy()).map_err(|e| e.to_string())?;
     let [.., old, new] = scans.as_slice() else { return Err(format!("{} needs two scans to compare", root.display())) };

@@ -2,6 +2,7 @@
 
 use rune::{El, LineCap, ScrollSpec, Shape, canvas, col, el, row, text};
 use rune::tok::{radius, type_};
+use std::path::MAIN_SEPARATOR_STR;
 use crate::calendar;
 use crate::insights::{Insight, Insights};
 use crate::state::State;
@@ -75,10 +76,10 @@ fn usual(insight: &Insight) -> String {
 fn insight_line(s: &State, folder: &Watched, insight: &Insight) -> El {
     let t = theme();
     let names: Vec<&str> = insight.chain.iter().map(|c| c.1.as_str()).collect();
-    let (last, above) = names.split_last().map_or(("", String::new()), |(last, above)| (*last, above.join("/")));
-    let place = if above.is_empty() { name(s, folder) } else { format!("{}/{above}", name(s, folder)) };
+    let (last, above) = names.split_last().map_or(("", String::new()), |(last, above)| (*last, above.join(MAIN_SEPARATOR_STR)));
+    let place = if above.is_empty() { name(s, folder) } else { format!("{}{MAIN_SEPARATOR_STR}{above}", name(s, folder)) };
     let (root, target) = (folder.root.clone(), insight.clone());
-    pressable(row().key(format!("insight-{}-{}", insight.new, insight.chain.last().map_or(0, |c| c.0))).role("button").label(names.join("/")))
+    pressable(row().key(format!("insight-{}-{}", insight.new, insight.chain.last().map_or(0, |c| c.0))).role("button").label(names.join(MAIN_SEPARATOR_STR)))
         .press_scale(0.99)
         .w_full().px(14.0).py(10.0).gap(16.0).center_y().radius(radius::MD).fill(t.card).hover_fill(raised().alpha(0.6))
         .on_press(move |s: &mut State| s.open_insight(root.clone(), &target))

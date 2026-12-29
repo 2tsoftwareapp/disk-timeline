@@ -5,7 +5,7 @@ pub(crate) mod overview;
 
 use rune::{Waker, Tx};
 use std::collections::HashSet;
-use std::path::PathBuf;
+use std::path::{MAIN_SEPARATOR_STR, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
@@ -16,6 +16,7 @@ use std::time::Instant;
 use crate::actions;
 use crate::calendar;
 use crate::db;
+use crate::disk;
 use crate::rules;
 use crate::settings::Settings;
 use crate::state::files::Files;
@@ -192,8 +193,8 @@ const INTRO: f32 = 0.7;
 
 impl State {
     pub(crate) fn load() -> Self {
-        let root = std::env::var_os("DISK_TIMELINE_ROOT").map(PathBuf::from).unwrap_or_else(db::home);
-        let root = root.canonicalize().unwrap_or(root);
+        let root = std::env::var_os("DISK_TIMELINE_ROOT").map(PathBuf::from).unwrap_or_else(disk::home);
+        let root = disk::canonical(&root).unwrap_or(root);
         let db_path = db::default_path();
         let mut s = State { db_path, home: root.clone(), root, ..State::default() };
         let roots = db::roots(&s.db_path, &s.home);
@@ -360,7 +361,7 @@ impl State {
 
     /// Starts watching `folder`, shows it, and scans it if it has no history.
     fn add_root(&mut self, folder: PathBuf) {
-        let folder = match folder.canonicalize() {
+        let folder = match disk::canonical(&folder) {
             Ok(folder) => folder,
             Err(e) => return self.error = Some(format!("{}: {e}", folder.display())),
         };
@@ -412,7 +413,7 @@ impl State {
     }
 
     pub(crate) fn turn_on_daily(&mut self) {
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", windows))]
         if let Some(wake) = &self.scan_started {
             crate::menu_bar::turn_on_daily(wake.clone());
         }
@@ -443,7 +444,7 @@ impl State {
     }
 
     /// Shows scans another process recorded since the last look, such as the scheduled one.
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     pub(crate) fn catch_up(&mut self) {
         let latest = db::open(&self.db_path).and_then(|db| Ok(db::scans(&db, &self.root.to_string_lossy())?.pop()));
         let known = self.scans.last().map(|s| s.id);
@@ -749,8 +750,8 @@ pub(crate) fn hot_item(hot: db::Hot) -> Item {
     // The middle is what can be spared: the last names say what the folder is.
     let name = match names.as_slice() {
         [] => "Spread over many small folders".to_string(),
-        [first, _, .., parent, last] if names.join("/").chars().count() > 56 => format!("{first}/…/{parent}/{last}"),
-        _ => names.join("/"),
+        [first, _, .., parent, last] if names.join(MAIN_SEPARATOR_STR).chars().count() > 56 => [first, "…", parent, last].join(MAIN_SEPARATOR_STR),
+        _ => names.join(MAIN_SEPARATOR_STR),
     };
     Item {
         key: format!("hot-{}", dir.unwrap_or(0)),

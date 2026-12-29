@@ -3,6 +3,7 @@
 use rune::{Color, Cycle, El, col, el, row, text};
 use rune::tok::type_;
 use crate::db;
+use crate::actions::{BIN, BIN_TITLE};
 use crate::state::State;
 use crate::theme::{accent, danger, hand, raised, size, theme};
 use crate::widgets::{button, card, quiet, shorten};
@@ -26,10 +27,10 @@ pub(crate) fn header(s: &State) -> El {
         actions = actions.child(dots);
     }
     if s.show_trash {
-        actions = actions.child(quiet("trash-list", "Close trash", State::toggle_trash));
+        actions = actions.child(quiet("trash-list", &format!("Close {BIN}"), State::toggle_trash));
     } else if !s.trash.is_empty() {
         let bytes = s.trash.iter().filter_map(|i| i.bytes).sum();
-        actions = actions.child(quiet("trash-list", &format!("Trash · {}", size(bytes)), State::toggle_trash));
+        actions = actions.child(quiet("trash-list", &format!("{BIN_TITLE} · {}", size(bytes)), State::toggle_trash));
     }
     let label = if scanning { s.scan_label() } else { "Scan now".to_string() };
     let fill = if scanning { t.control_off } else { accent() };

@@ -3,9 +3,8 @@
 use crate::state::hot_item;
 use crate::theme::size;
 use crate::settings::Settings;
-use crate::{actions, db};
+use crate::{actions, db, disk};
 use rusqlite::Connection;
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 /// The settings, or the defaults when the file is broken, which must not cost anyone their warnings.
@@ -20,20 +19,20 @@ fn settings(db_path: &Path) -> Settings {
 /// of it went, or when the disk is filling fast enough to run out within the days they give.
 fn warn_if_grown(db_path: &Path, root: &Path, settings: &Settings) -> Result<(), Box<dyn std::error::Error>> {
     let db = db::open(db_path)?;
-    let name = root.canonicalize()?.to_string_lossy().into_owned();
+    let name = disk::canonical(root)?.to_string_lossy().into_owned();
     let scans = db::scans(&db, &name)?;
     let Some(now) = scans.last() else { return Ok(()) };
-    let meta = std::fs::metadata(root)?;
+    let (device, folder) = disk::place(root)?.id;
     let (free, _) = actions::disk_space(root)?;
     if let db::Forecast::Days(days) = db::forecast(&scans, free)
         && days <= settings.full_days
     {
         let body = format!("At the current pace the disk holding {name} is full in about {days} days.");
-        actions::notify_daily(db_path, &format!("soon-{}", meta.dev()), "Disk filling up", &body)?;
+        actions::notify_daily(db_path, &format!("soon-{device}"), "Disk filling up", &body)?;
     }
     let Some(before) = db::day_before(&scans, now.taken) else { return Ok(()) };
     let Some(body) = growth_warning(&db, &name, before, now, settings)? else { return Ok(()) };
-    actions::notify_daily(db_path, &format!("grown-{}-{}", meta.dev(), meta.ino()), "Disk usage is growing fast", &body)?;
+    actions::notify_daily(db_path, &format!("grown-{device}-{folder}"), "Disk usage is growing fast", &body)?;
     Ok(())
 }
 
@@ -55,12 +54,12 @@ fn growth_warning(db: &Connection, name: &str, before: &db::Scan, now: &db::Scan
 /// One line per filesystem holding a watched folder, then the last scan of home.
 /// Also sends the low space warning, which a daily scan alone would raise too late.
 pub(crate) fn status(db_path: &Path) -> (Vec<String>, bool) {
-    let home = db::home();
+    let home = disk::home();
     let roots = db::roots(db_path, &home).unwrap_or_else(|_| vec![home.clone()]);
     let settings = settings(db_path);
     let (mut lines, mut seen, mut low) = (Vec::new(), Vec::new(), false);
     for root in &roots {
-        let Ok(device) = std::fs::metadata(root).map(|m| m.dev()) else { continue };
+        let Ok((device, _)) = disk::place(root).map(|p| p.id) else { continue };
         if seen.contains(&device) {
             continue;
         }
@@ -73,7 +72,7 @@ pub(crate) fn status(db_path: &Path) -> (Vec<String>, bool) {
         }
     }
     let last = db::open(db_path).ok().and_then(|db| {
-        let name = home.canonicalize().ok()?.to_string_lossy().into_owned();
+        let name = disk::canonical(&home).ok()?.to_string_lossy().into_owned();
         let scan = db::scans(&db, &name).ok()?.pop()?;
         Some(format!("Last scan {}: {}", scan.when, size(scan.total)))
     });
@@ -87,7 +86,7 @@ const DUE: i64 = 23 * 3600;
 /// True when `root` has no scan from the last `DUE` seconds. A history that cannot be read is left to the scan to report.
 fn due(db_path: &Path, root: &Path, now: i64) -> bool {
     let last = db::open(db_path).ok().and_then(|db| {
-        let name = root.canonicalize().ok()?.to_string_lossy().into_owned();
+        let name = disk::canonical(root).ok()?.to_string_lossy().into_owned();
         Some(db::scans(&db, &name).ok()?.pop()?.taken)
     });
     last.is_none_or(|taken| now - taken >= DUE)
@@ -96,7 +95,7 @@ fn due(db_path: &Path, root: &Path, now: i64) -> bool {
 /// Scans the watched folders that have not been scanned for about a day. For schedulers that ask more often than that.
 /// True when a scan failed.
 pub(crate) fn scan_due() -> bool {
-    let (db_path, home) = (db::default_path(), db::home());
+    let (db_path, home) = (db::default_path(), disk::home());
     let roots = match db::roots(&db_path, &home) {
         Ok(roots) => roots,
         Err(e) => {
@@ -127,7 +126,7 @@ pub(crate) fn scan(dir: Option<&String>) -> bool {
     let db_path = db::default_path();
     let roots = match dir {
         Some(dir) => vec![PathBuf::from(dir)],
-        None => match db::roots(&db_path, &db::home()) {
+        None => match db::roots(&db_path, &disk::home()) {
             Ok(roots) => roots,
             Err(e) => {
                 eprintln!("disk-timeline: roots: {e}");

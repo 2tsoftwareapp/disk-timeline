@@ -3,6 +3,7 @@
 use rune::{Cx, El, Transition, Tx, col, el, row, text};
 use rune::tok::{radius, type_};
 use std::path::PathBuf;
+use crate::actions::BIN;
 use crate::state::State;
 use crate::theme::{accent, danger, size, theme, tween};
 
@@ -136,8 +137,8 @@ pub(crate) fn folder_menu(s: &State, cx: &Cx<State>) -> Option<El> {
                 Item::Open => ("menu-open", "Open".into()),
                 Item::Reveal => ("menu-reveal", "Show in folder".into()),
                 Item::Copy => ("menu-copy", "Copy path".into()),
-                Item::Trash if menu.sure => ("menu-trash", format!("Move {} to trash?", size(bytes))),
-                Item::Trash => ("menu-trash", "Move to trash".into()),
+                Item::Trash if menu.sure => ("menu-trash", format!("Move {} to {BIN}?", size(bytes))),
+                Item::Trash => ("menu-trash", format!("Move to {BIN}")),
             };
             let lit = if item == Item::Trash { danger() } else { accent() };
             let asking = item == Item::Trash && menu.sure;

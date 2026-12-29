@@ -2,7 +2,11 @@
 //! `disk-timeline` opens the window; `disk-timeline scan [DIR]` records one scan and exits;
 //! `disk-timeline export --format csv|json|html [DIR]` prints the latest comparison.
 
-#![forbid(unsafe_code)]
+#![cfg_attr(not(windows), forbid(unsafe_code))]
+// Lifted for windows_api.rs alone.
+#![cfg_attr(windows, deny(unsafe_code))]
+// Without this a terminal opens along with the window.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod actions;
 mod alerts;
@@ -12,22 +16,26 @@ mod duplicates;
 mod export;
 mod files;
 #[cfg_attr(target_os = "macos", path = "desktop/macos.rs")]
-#[cfg_attr(not(target_os = "macos"), path = "desktop/linux.rs")]
+#[cfg_attr(windows, path = "desktop/windows.rs")]
+#[cfg_attr(not(any(target_os = "macos", windows)), path = "desktop/linux.rs")]
 mod desktop;
+mod disk;
 mod icons;
 mod insights;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 mod menu_bar;
 mod rules;
 mod scan;
 mod settings;
 mod state;
 mod theme;
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", windows)))]
 mod tray;
 mod treemap;
 mod ui;
 mod widgets;
+#[cfg(windows)]
+mod windows_api;
 
 use rune::{AppSpec, Tx};
 use crate::state::files::Tab;
@@ -36,6 +44,16 @@ use crate::ui::view;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    #[cfg(windows)]
+    {
+        if args.first().is_some_and(|a| a == "scan" || a == "export") {
+            windows_api::attach_console();
+        }
+        if let Err(e) = desktop::identify() {
+            eprintln!("disk-timeline: {e}");
+        }
+        rune::set_app_icon_resource(1);
+    }
     if args.first().is_some_and(|a| a == "scan") {
         if args.get(1).is_some_and(|a| a == "--due") {
             std::process::exit(alerts::scan_due().into());
@@ -58,7 +76,7 @@ fn main() {
         }
         return;
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", windows)))]
     if tray {
         if let Err(e) = tray::run() {
             eprintln!("disk-timeline: tray: {e}");
@@ -77,9 +95,9 @@ fn main() {
         scenes: &[("drill", |s| s.open_dir(0)), ("week", |s| s.preset(7)), ("map", |s| s.view = View::Map), ("hot", |s| s.set_view(View::Hot)), ("confirm", |s| s.trash(0)), ("point", |s| s.pointed = s.scans.last().map(|x| x.id)), ("guide", |s| s.daily = Some(false)), ("menu", |s| s.menu = Some(ui::menu::Menu { on: ui::menu::On::Dir(s.items[0].change.dir), at: (300.0, 390.0), sure: true })), ("choose", State::choose_folder), ("range", State::open_picker), ("history", |s| s.set_view(View::History)), ("deep-history", |s| s.open_history(0)), ("loose", |s| { let i = s.index(None).unwrap(); s.open_dir(i); }), ("hot-files", |s| { s.hot_files = true; s.set_view(View::Hot); }), ("files", |s| s.set_page(Page::Files)), ("old-files", |s| { s.files.age = 2; s.set_page(Page::Files); }), ("types", |s| { s.set_page(Page::Files); s.set_tab(Tab::Types); }), ("copies", |s| { s.set_page(Page::Files); s.set_tab(Tab::Copies); }), ("copied", |s| { s.set_page(Page::Files); s.set_tab(Tab::Copies); s.find_copies(); }), ("overview", |s| s.set_page(Page::Overview)), ("deep", |s| { for name in ["Library", "Containers"] { if let Some(i) = s.items.iter().position(|x| x.change.name == name) { s.open_dir(i); } } s.open_dir(0); }), ("long", |s| s.error = Some(format!("{}: Operation not permitted (os error 1)", s.path(3).join("x".repeat(180)).display()))), ("left-out", |s| { let p = s.path(3); s.ignore(p); }), ("settings", |s| s.settings_open = true), ("export", |s| s.export_open = true), ("picking", |s| { s.open_picker(); s.pick("2026-11-19".into()); s.preview("2026-12-10"); })],
         ..AppSpec::new("Disk Timeline", (960.0, 760.0), State::load, view)
     };
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     menu_bar::run(spec, tray);
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", windows)))]
     rune::run(spec);
 }
 
@@ -96,7 +114,7 @@ mod tests {
         std::fs::create_dir_all(dir.join("root/victim")).unwrap();
         // tmpfs gives an empty directory no blocks, and a row of 0 B has no buttons.
         std::fs::write(dir.join("root/victim/file"), [1u8; 10]).unwrap();
-        let (root, db_path) = (dir.join("root").canonicalize().unwrap(), dir.join("data/db.sqlite"));
+        let (root, db_path) = (disk::canonical(&dir.join("root")).unwrap(), dir.join("data/db.sqlite"));
         db::record(&db_path, &root, &mut |_| {}).unwrap();
         db::record(&db_path, &root, &mut |_| {}).unwrap();
         let mut state = State { db_path, root, ..State::default() };
@@ -129,7 +147,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("disk-timeline-{}-{name}", std::process::id()));
         std::fs::create_dir_all(dir.join("root/victim")).unwrap();
         std::fs::write(dir.join("root/victim/file"), [1u8; 10]).unwrap();
-        let (root, db_path) = (dir.join("root").canonicalize().unwrap(), dir.join("data/db.sqlite"));
+        let (root, db_path) = (disk::canonical(&dir.join("root")).unwrap(), dir.join("data/db.sqlite"));
         db::record(&db_path, &root, &mut |_| {}).unwrap();
         std::fs::write(dir.join("root/victim/more"), vec![1u8; 1 << 20]).unwrap();
         db::record(&db_path, &root, &mut |_| {}).unwrap();
@@ -379,12 +397,14 @@ mod tests {
     #[test]
     fn the_guide_follows_what_is_done() {
         let done = |s: &State| ui::guide::steps(s).iter().map(|step| step.done).collect::<Vec<_>>();
+        // Windows has no first step.
+        let from = usize::from(cfg!(windows));
         let mut s = State { blocked: true, ..State::default() };
         assert!(done(&s).is_empty(), "no guide where the app cannot switch the daily scan");
         s.daily = Some(false);
-        assert_eq!(done(&s), [false, false, false]);
+        assert_eq!(done(&s), [false, false, false][from..]);
         (s.blocked, s.daily) = (false, Some(true));
-        assert_eq!(done(&s), [true, false, true]);
+        assert_eq!(done(&s), [true, false, true][from..]);
     }
 
     mod pages;

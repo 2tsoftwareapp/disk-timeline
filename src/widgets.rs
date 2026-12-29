@@ -2,7 +2,7 @@
 
 use rune::{Color, El, Icon, LineCap, Shape, Spring, Tx, canvas, col, el, icon, row, text};
 use rune::tok::{radius, type_};
-use std::path::{Path, PathBuf};
+use std::path::{MAIN_SEPARATOR_STR, Path, PathBuf};
 use crate::state::State;
 use crate::theme::{raised, theme, tween};
 
@@ -61,7 +61,7 @@ pub(crate) fn shorten(name: &str, most: usize) -> String {
 pub(crate) fn tilde(path: &Path, home: &Path) -> String {
     match path.strip_prefix(home) {
         Ok(rest) if rest.as_os_str().is_empty() => "~".into(),
-        Ok(rest) => format!("~/{}", rest.display()),
+        Ok(rest) => format!("~{MAIN_SEPARATOR_STR}{}", rest.display()),
         Err(_) => path.display().to_string(),
     }
 }
@@ -139,6 +139,6 @@ mod tests {
     #[test]
     fn paths_start_at_home() {
         let home = Path::new("/Users/me");
-        assert_eq!(["/Users/me", "/Users/me/a/b", "/Users/mean"].map(|p| tilde(Path::new(p), home)), ["~", "~/a/b", "/Users/mean"]);
+        assert_eq!(["/Users/me", "/Users/me/a/b", "/Users/mean"].map(|p| tilde(Path::new(p), home)), ["~", if cfg!(windows) { r"~\a/b" } else { "~/a/b" }, "/Users/mean"]);
     }
 }

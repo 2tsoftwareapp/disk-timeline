@@ -4,6 +4,7 @@ use rune::{El, ScrollSpec, Spring, col, el, icon, row, text};
 use rune::tok::{radius, type_};
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
+use crate::actions::BIN;
 use crate::export::{status, type_name};
 use crate::icons;
 use crate::state::files::{AGES, CopyLine, Tab};
@@ -33,7 +34,7 @@ fn line() -> El {
 /// A file's name with the folder it is in under it.
 fn title(name: String, folder: Option<String>, path: &Path, gone: bool) -> El {
     let t = theme();
-    let name = if gone { format!("{name}  (moved to trash)") } else { name };
+    let name = if gone { format!("{name}  (moved to {BIN})") } else { name };
     let mut lines = col().grow(1.0).min_w(0.0).gap(1.0).help(path.to_string_lossy().into_owned())
         .child(squeezed(name, 12).font(type_::BODY).color(if gone { t.text_secondary } else { t.text }));
     if let Some(folder) = folder {
@@ -62,7 +63,7 @@ fn actions(s: &State, path: PathBuf, here: bool, deletable: bool) -> El {
     buttons.child(if asked {
         button("trash", "Delete?", danger(), danger(), trash)
     } else {
-        icon_button("trash", "Delete (move to trash)", &icons::TRASH, trash)
+        icon_button("trash", &format!("Delete (move to {BIN})"), &icons::TRASH, trash)
     })
 }
 

@@ -22,7 +22,7 @@ pub(crate) struct Step {
 pub(crate) fn steps(s: &State) -> Vec<Step> {
     let Some(daily) = s.daily else { return Vec::new() };
     let scanned = s.scans.last().map(|scan| format!("Done {}, {}.", scan.when, size(scan.total)));
-    vec![
+    let mut steps = vec![
         Step {
             done: !s.blocked,
             title: "Allow Full Disk Access",
@@ -47,7 +47,12 @@ pub(crate) fn steps(s: &State) -> Vec<Step> {
             detail: if daily { "On. The next scan shows what changed." } else { "Runs quietly in the background, so there is always a day to compare with." }.into(),
             action: Some(("guide-daily", "Turn on", State::turn_on_daily)),
         },
-    ]
+    ];
+    // Windows hides no folders from apps.
+    if cfg!(windows) {
+        steps.remove(0);
+    }
+    steps
 }
 
 pub(crate) fn guide(steps: Vec<Step>) -> El {
@@ -71,7 +76,7 @@ pub(crate) fn guide(steps: Vec<Step>) -> El {
     }
     centred(entering(card().key("guide").padding(28.0).gap(6.0)).w(640.0)
         .child(centred(text("Find out what fills your disk").font(heading(22.0)).color(t.text)))
-        .child(centred(text("Three steps, then it runs on its own.").font(hand(18.0)).color(t.text_secondary)))
+        .child(centred(text(if cfg!(windows) { "Two steps, then it runs on its own." } else { "Three steps, then it runs on its own." }).font(hand(18.0)).color(t.text_secondary)))
         .child(el().h(10.0))
         .child(list))
 }

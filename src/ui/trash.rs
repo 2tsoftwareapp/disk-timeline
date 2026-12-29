@@ -3,6 +3,7 @@
 use rune::{El, ScrollSpec, col, row, text};
 use rune::tok::{radius, type_};
 use std::borrow::Cow;
+use crate::actions::{BIN, BIN_TITLE};
 use crate::state::State;
 use crate::theme::{danger, size, ROW_H, entering, theme};
 use crate::widgets::{button, quiet, squeezed, tilde};
@@ -24,8 +25,8 @@ fn trash_line(s: &State, i: usize) -> El {
 /// What emptying the trash would delete.
 pub(crate) fn trash_panel(s: &State) -> El {
     if s.trash.is_empty() {
-        let title = if s.blocked { "The Trash can't be read yet" } else if s.measuring.is_some() { "Reading trash…" } else { "Trash is empty" };
-        return waiting(s, title, String::new());
+        let title = if s.blocked { "The Trash can't be read yet".into() } else if s.measuring.is_some() { format!("Reading {BIN}…") } else { format!("{BIN_TITLE} is empty") };
+        return waiting(s, &title, String::new());
     }
     let t = theme();
     let list = col().key("trash-rows").w_full().gap(4.0).virtual_rows(
@@ -44,10 +45,10 @@ pub(crate) fn trash_panel(s: &State) -> El {
 /// Asks once on the button itself before anything is deleted.
 fn empty_button(s: &State) -> El {
     if s.emptying.is_some() {
-        text("Emptying trash…").font(type_::LABEL).color(theme().text_secondary)
+        text(format!("Emptying {BIN}…")).font(type_::LABEL).color(theme().text_secondary)
     } else if s.confirm_empty.is_some() {
-        button("empty", "Permanently delete all trash?", danger(), danger(), State::empty_trash)
+        button("empty", if cfg!(windows) { "Permanently delete all of it?" } else { "Permanently delete all trash?" }, danger(), danger(), State::empty_trash)
     } else {
-        quiet("empty", "Empty trash", State::empty_trash)
+        quiet("empty", &format!("Empty {BIN}"), State::empty_trash)
     }
 }

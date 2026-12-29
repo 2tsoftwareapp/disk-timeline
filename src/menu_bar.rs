@@ -1,18 +1,23 @@
-//! The macOS menu bar icon. It lives in the same process as the window, which can close while the icon stays:
+//! The icon in the macOS menu bar and the Windows notification area. It lives in the same process as the window, which can close while the icon stays:
 //! Finder treats a second process of one app as the app itself, and would bring that forward instead of the window.
 
 use crate::state::State;
-use crate::{actions, alerts, db};
+use crate::{actions, alerts, db, disk};
 use rune::login_item::{self, LoginItemOptions};
 use rune::{App, AppHandle, AppSpec, Tray, TrayEvent, TrayIcon, TrayItem, TraySpec};
 use std::fs::File;
-use std::process::Command;
 use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
 use std::time::Duration;
 
 /// Agents inside the app bundle, written by scripts/macos-app.sh.
+#[cfg(target_os = "macos")]
 const DAILY_SCAN: &str = "com.2tsoftwareapp.disk-timeline.scan.plist";
+#[cfg(target_os = "macos")]
 const AT_LOGIN: &str = "com.2tsoftwareapp.disk-timeline.login.plist";
+#[cfg(windows)]
+const DAILY_SCAN: &str = "daily scan";
+#[cfg(windows)]
+const AT_LOGIN: &str = "start at login";
 
 /// Opens the window, or with `hidden` only the icon.
 pub fn run(spec: AppSpec<State>, hidden: bool) {
@@ -52,6 +57,7 @@ pub fn run(spec: AppSpec<State>, hidden: bool) {
 
 /// Started by the login agent: hands over to a normal launch of the app, then ends.
 /// macOS stops whatever an agent started when the agent is turned off, which would close the app.
+#[cfg(target_os = "macos")]
 pub fn login() -> Result<(), Box<dyn std::error::Error>> {
     // Turning the switch on runs the agent too, and then the icon is already there.
     if claim_icon()?.is_none() {
@@ -59,7 +65,7 @@ pub fn login() -> Result<(), Box<dyn std::error::Error>> {
     }
     let exe = std::env::current_exe()?;
     let app = exe.ancestors().nth(3).filter(|p| p.extension().is_some_and(|e| e == "app")).ok_or("not inside an app bundle")?;
-    let status = Command::new("/usr/bin/open").arg("-g").arg(app).args(["--args", "tray"]).status()?;
+    let status = std::process::Command::new("/usr/bin/open").arg("-g").arg(app).args(["--args", "tray"]).status()?;
     if status.success() { Ok(()) } else { Err(format!("open: {status}").into()) }
 }
 
@@ -77,8 +83,36 @@ fn claim_icon() -> std::io::Result<Option<File>> {
     }
 }
 
+#[cfg(target_os = "macos")]
 fn agent(plist: &str) -> LoginItemOptions {
     LoginItemOptions::new().macos_agent_plist(plist)
+}
+
+/// The daily scan is a scheduled task here, so this is only asked about the icon.
+#[cfg(windows)]
+fn agent(_: &str) -> LoginItemOptions {
+    LoginItemOptions::new().app_id(crate::desktop::APP_ID).arg("tray")
+}
+
+fn is_on(switch: &str) -> bool {
+    #[cfg(windows)]
+    if switch == DAILY_SCAN {
+        return crate::desktop::daily_scan_on();
+    }
+    login_item::status_with(&agent(switch)).is_enabled()
+}
+
+fn set(switch: &str, on: bool) -> Result<(), String> {
+    #[cfg(windows)]
+    if switch == DAILY_SCAN {
+        return crate::desktop::set_daily_scan(on);
+    }
+    match login_item::set_enabled_with(on, &agent(switch)) {
+        Ok(status) if status.is_enabled() == on => Ok(()),
+        // Turned off by hand in the system's settings, which only the person can undo.
+        Ok(_) => login_item::open_settings().map_err(|e| format!("{e:?}")),
+        Err(e) => Err(format!("{e:?}")),
+    }
 }
 
 /// Creates the icon and keeps it up to date until the app quits.
@@ -88,11 +122,14 @@ fn follow(app: &AppHandle<State>) -> Result<(), String> {
     let (events, started) = (app.clone(), wake.clone());
     app.update(move |s, _| {
         s.scan_started = Some(started);
-        let spec = TraySpec::new("disk-timeline", "Disk Timeline", icon()).tooltip("Disk Timeline").menu_on_primary_click(true);
+        let spec = TraySpec::new("disk-timeline", "Disk Timeline", icon()).tooltip("Disk Timeline").menu_on_primary_click(cfg!(target_os = "macos"));
         // AppKit makes icons on the main thread only, which is where this runs.
         let _ = send.send(Tray::new(spec, move |event| {
-            if let TrayEvent::Menu(id) = event {
-                pick(&events, &wake, &id);
+            match event {
+                TrayEvent::Menu(id) => pick(&events, &wake, &id),
+                // A click on Windows, where the menu is on the other button.
+                TrayEvent::Activate { .. } => pick(&events, &wake, "open"),
+                _ => {}
             }
         }));
     });
@@ -100,8 +137,8 @@ fn follow(app: &AppHandle<State>) -> Result<(), String> {
     let db_path = db::default_path();
     loop {
         let (lines, low) = alerts::status(&db_path);
-        let free = actions::disk_space(&db::home()).map_or(String::new(), |(free, _)| format!("{} GB", free >> 30));
-        let agents = [DAILY_SCAN, AT_LOGIN].map(|plist| login_item::status_with(&agent(plist)).is_enabled());
+        let free = actions::disk_space(&disk::home()).map_or(String::new(), |(free, _)| format!("{} GB", free >> 30));
+        let agents = [DAILY_SCAN, AT_LOGIN].map(is_on);
         app.update(move |s, _| s.daily = Some(agents[0]));
         // Between two looks at the disk, follow a running scan.
         for _ in 0..30 {
@@ -112,11 +149,13 @@ fn follow(app: &AppHandle<State>) -> Result<(), String> {
                 let _ = send.send(s.scanning.is_some().then(|| s.scan_label()));
             });
             let scanning = state.recv().map_err(|e| e.to_string())?;
-            tray.set_title(match &scanning {
+            let title = match &scanning {
                 Some(label) => label.trim_start_matches("Scanning").trim_start_matches('…').trim().to_string(),
                 None if low => format!("⚠ {free}"),
                 None => free.clone(),
-            });
+            };
+            // Windows has no room for words beside the icon.
+            if cfg!(windows) { tray.set_tooltip(format!("Disk Timeline: {title}")) } else { tray.set_title(title) };
             tray.set_menu(menu(&lines, scanning.as_deref(), agents));
             let wait = Duration::from_secs(if scanning.is_some() { 2 } else { 60 });
             match woken.recv_timeout(wait) {
@@ -137,7 +176,7 @@ fn menu(lines: &[String], scanning: Option<&str>, [daily, login]: [bool; 2]) -> 
         TrayItem::action("scan", scanning.unwrap_or("Scan now")).enabled(scanning.is_none()),
         TrayItem::Separator,
         TrayItem::check("daily", "Scan every day", daily),
-        TrayItem::check("login", "Show in menu bar at login", login),
+        TrayItem::check("login", if cfg!(windows) { "Start with Windows" } else { "Show in menu bar at login" }, login),
         TrayItem::Separator,
         TrayItem::action("quit", "Quit Disk Timeline"),
     ]);
@@ -163,19 +202,12 @@ pub(crate) fn turn_on_daily(wake: Sender<()>) {
 }
 
 /// Turns an agent on or off, or the other way round when `on` is None.
-/// Off the main thread: macOS may take a while to answer.
-fn switch(plist: &'static str, on: Option<bool>, wake: Sender<()>) {
+/// Off the main thread: the system may take a while to answer.
+fn switch(name: &'static str, on: Option<bool>, wake: Sender<()>) {
     std::thread::spawn(move || {
-        let agent = agent(plist);
-        let on = on.unwrap_or_else(|| !login_item::status_with(&agent).is_enabled());
-        let problem = match login_item::set_enabled_with(on, &agent) {
-            Ok(status) if status.is_enabled() == on => None,
-            // Turned off by hand in System Settings, which only the person can undo.
-            Ok(_) => login_item::open_settings().err().map(|e| format!("{e:?}")),
-            Err(e) => Some(format!("{e:?}")),
-        };
-        if let Some(e) = problem {
-            eprintln!("disk-timeline: {plist}: {e}");
+        let on = on.unwrap_or_else(|| !is_on(name));
+        if let Err(e) = set(name, on) {
+            eprintln!("disk-timeline: {name}: {e}");
             if let Err(e) = actions::notify("Could not change the setting", &e) {
                 eprintln!("disk-timeline: {e}");
             }
@@ -185,7 +217,13 @@ fn switch(plist: &'static str, on: Option<bool>, wake: Sender<()>) {
     });
 }
 
+#[cfg(windows)]
+fn icon() -> TrayIcon {
+    TrayIcon::rgba(64, 64, include_bytes!("../assets/icons/tray-64.rgba").to_vec())
+}
+
 /// Three growing bars. A template image, so macOS draws it to suit the menu bar.
+#[cfg(target_os = "macos")]
 fn icon() -> TrayIcon {
     const SIDE: usize = 36;
     let mut pixels = vec![0u8; SIDE * SIDE * 4];

@@ -1,8 +1,7 @@
 //! Walks a tree and records allocated bytes per directory, the large files and the kinds of file.
 
+use crate::disk::{self, Entry, Kind};
 use std::collections::{HashMap, HashSet};
-use std::fs::{self, Metadata};
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 /// Files that take at least this much are recorded one by one.
@@ -40,18 +39,19 @@ pub struct Tree {
 }
 
 impl Tree {
-    fn add_file(&mut self, dir: usize, name: &str, meta: &Metadata, bytes: u64) {
-        if !meta.is_file() {
+    fn add_file(&mut self, dir: usize, entry: &Entry) {
+        if entry.kind != Kind::File {
             return;
         }
-        let kind = extension(name);
+        let (name, bytes) = (entry.name.to_string_lossy(), entry.bytes);
+        let kind = extension(&name);
         let known = match self.types.get_mut(&kind) {
             Some(known) => known,
             None => self.types.entry(kind).or_default(),
         };
         *known = (known.0 + bytes, known.1 + 1);
         if bytes >= FILE_FLOOR {
-            self.files.push(File { dir, name: name.to_string(), bytes, mtime: meta.mtime() });
+            self.files.push(File { dir, name: name.into_owned(), bytes, mtime: entry.mtime });
         }
     }
 }
@@ -68,10 +68,10 @@ pub fn extension(name: &str) -> String {
 /// The folders in `exclude` are left out as if they did not exist.
 /// `progress` is told now and then how many bytes have been counted so far.
 pub fn scan(root: &Path, exclude: &HashSet<PathBuf>, progress: &mut dyn FnMut(u64)) -> std::io::Result<Tree> {
-    let root_meta = fs::metadata(root)?;
-    fs::read_dir(root)?;
-    let dev = root_meta.dev();
-    let top = Dir { parent: 0, name: root.to_string_lossy().into_owned(), own: root_meta.blocks() * 512, total: 0, partial: false };
+    let place = disk::place(root)?;
+    std::fs::read_dir(root)?;
+    let device = place.id.0;
+    let top = Dir { parent: 0, name: root.to_string_lossy().into_owned(), own: place.bytes, total: 0, partial: false };
     let mut tree = Tree { dirs: vec![top], ..Tree::default() };
     let mut index: HashMap<(usize, String), usize> = HashMap::new();
     let mut links = HashSet::new();
@@ -82,24 +82,23 @@ pub fn scan(root: &Path, exclude: &HashSet<PathBuf>, progress: &mut dyn FnMut(u6
         if visited % 1000 == 0 {
             progress(walked);
         }
-        let Ok(entries) = fs::read_dir(&path) else {
+        let Ok(entries) = disk::entries(&path, device) else {
             tree.dirs[at].partial = true;
             continue;
         };
         for entry in entries {
-            // `DirEntry::metadata` does not follow symlinks.
-            let Ok((entry, meta)) = entry.and_then(|e| e.metadata().map(|m| (e, m))) else {
+            let Ok(entry) = entry else {
                 tree.dirs[at].partial = true;
                 continue;
             };
-            let bytes = meta.blocks() * 512;
-            if meta.is_dir() {
-                let child = entry.path();
-                if meta.dev() != dev || exclude.contains(&child) {
+            let bytes = entry.bytes;
+            if entry.kind == Kind::Dir {
+                let child = path.join(&entry.name);
+                if entry.id.0 != device || exclude.contains(&child) {
                     continue;
                 }
                 // Names that differ only in invalid UTF-8 share one row.
-                let name = entry.file_name().to_string_lossy().into_owned();
+                let name = entry.name.to_string_lossy().into_owned();
                 let next = *index.entry((at, name.clone())).or_insert_with(|| {
                     tree.dirs.push(Dir { parent: at, name, own: 0, total: 0, partial: false });
                     tree.dirs.len() - 1
@@ -107,10 +106,10 @@ pub fn scan(root: &Path, exclude: &HashSet<PathBuf>, progress: &mut dyn FnMut(u6
                 tree.dirs[next].own += bytes;
                 walked += bytes;
                 todo.push((next, child));
-            } else if meta.nlink() < 2 || links.insert((meta.dev(), meta.ino())) {
+            } else if !entry.linked || links.insert(entry.id) {
                 tree.dirs[at].own += bytes;
                 walked += bytes;
-                tree.add_file(at, &entry.file_name().to_string_lossy(), &meta, bytes);
+                tree.add_file(at, &entry);
             }
         }
     }

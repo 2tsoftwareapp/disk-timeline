@@ -5,7 +5,7 @@ use rune::tok::{radius, type_};
 use std::borrow::Cow;
 use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
-use crate::icons;
+use crate::{disk, icons};
 use crate::state::State;
 use crate::theme::{accent, entering, heading, raised, theme};
 use crate::widgets::{button, quiet, shorten, squeezed, tilde};
@@ -58,7 +58,10 @@ pub(crate) fn chooser(s: &State, cx: &Cx<State>) -> Option<El> {
     let hidden = if c.hidden { "Hide hidden folders" } else { "Show hidden folders" };
     places = places
         .child(quiet("choose-home", "Home", |s| s.browse(s.home.clone())))
-        .child(quiet("choose-disk", "Whole disk", |s| s.browse("/".into())))
+        .children(disk::disks().into_iter().map(|disk| {
+            let label = if cfg!(windows) { disk.display().to_string() } else { "Whole disk".into() };
+            quiet(&format!("choose-disk-{}", disk.display()), &label, move |s| s.browse(disk.clone()))
+        }))
         .child(row().grow(1.0))
         .child(button("choose-hidden", hidden, t.card, raised(), |s| {
             if let Some(c) = &mut s.chooser {

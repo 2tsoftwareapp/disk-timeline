@@ -1,5 +1,6 @@
 //! Scan history in SQLite, and the per-level comparison of two scans.
 
+use crate::disk;
 use crate::rules::{self, LeftOut};
 use crate::scan::{self, Tree};
 use rusqlite::{Connection, OptionalExtension, Result, params};
@@ -51,8 +52,7 @@ pub fn default_path() -> PathBuf {
     if let Some(path) = std::env::var_os("DISK_TIMELINE_DB") {
         return path.into();
     }
-    let data = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).unwrap_or_else(|| home().join(".local/share"));
-    data.join("disk-timeline/db.sqlite")
+    disk::data().join("disk-timeline").join("db.sqlite")
 }
 
 /// The folders to watch: home, then the ones added by hand, kept one per line beside the database.
@@ -73,10 +73,6 @@ pub fn save_roots(db_path: &Path, roots: &[PathBuf]) -> std::io::Result<()> {
     }
     let list: String = roots.iter().skip(1).map(|r| format!("{}\n", r.display())).collect();
     std::fs::write(db_path.with_file_name("roots"), list)
-}
-
-pub fn home() -> PathBuf {
-    std::env::var_os("HOME").expect("HOME is not set").into()
 }
 
 pub fn open(path: &Path) -> std::result::Result<Connection, Box<dyn std::error::Error>> {
@@ -112,9 +108,9 @@ pub fn record(
     root: &Path,
     progress: &mut dyn FnMut(u64),
 ) -> std::result::Result<(), Box<dyn std::error::Error>> {
-    let root = root.canonicalize()?;
+    let root = disk::canonical(root)?;
     let mut db = open(db_path)?;
-    let data_dir = db_path.canonicalize()?.parent().map(Path::to_path_buf).unwrap_or_default();
+    let data_dir = disk::canonical(db_path)?.parent().map(Path::to_path_buf).unwrap_or_default();
     let ignored = rules::inside(&root, &rules::ignored(db_path).map_err(|e| format!("ignore: {e}"))?);
     let exclude: HashSet<PathBuf> = ignored.iter().cloned().chain([data_dir]).collect();
     let tree = scan::scan(&root, &exclude, progress)?;
@@ -421,6 +417,7 @@ pub fn day_before(scans: &[Scan], now: i64) -> Option<&Scan> {
 pub(crate) mod tests {
     use super::*;
     use std::fs;
+    #[cfg(unix)]
     use std::os::unix::fs::{PermissionsExt, symlink};
 
     pub(crate) struct Temp(pub(crate) PathBuf);
@@ -429,14 +426,14 @@ pub(crate) mod tests {
         pub(crate) fn new(name: &str) -> Self {
             let dir = std::env::temp_dir().join(format!("disk-timeline-{}-{name}", std::process::id()));
             fs::create_dir_all(dir.join("root")).unwrap();
-            Temp(dir.canonicalize().unwrap())
+            Temp(disk::canonical(&dir).unwrap())
         }
     }
 
     impl Drop for Temp {
         fn drop(&mut self) {
-            let locked = self.0.join("root/locked");
-            let _ = fs::set_permissions(locked, fs::Permissions::from_mode(0o755));
+            #[cfg(unix)]
+            let _ = fs::set_permissions(self.0.join("root/locked"), fs::Permissions::from_mode(0o755));
             let _ = fs::remove_dir_all(&self.0);
         }
     }
@@ -504,6 +501,7 @@ pub(crate) mod tests {
         assert_eq!(count("SELECT count(*) FROM dirs"), 1);
     }
 
+    #[cfg(unix)]
     #[test]
     fn skips_symlinks_counts_hardlinks_once_and_flags_unreadable() {
         let t = Temp::new("edge");
@@ -522,5 +520,24 @@ pub(crate) mod tests {
         assert!(dirs[0].total < 2 << 20, "hardlink or symlink counted twice: {}", dirs[0].total);
         assert!(dirs.iter().any(|d| d.name == "locked" && d.partial));
         assert!(dirs[0].partial);
+    }
+
+    /// A junction, as making a symlink needs a permission that few accounts have.
+    #[cfg(windows)]
+    #[test]
+    fn skips_junctions_and_counts_hardlinks_once() {
+        let t = Temp::new("edge");
+        let root = t.0.join("root");
+        file(&t.0.join("outside/big"), 1 << 20);
+        file(&root.join("a/one"), 1 << 20);
+        fs::hard_link(root.join("a/one"), root.join("a/two")).unwrap();
+        let made = std::process::Command::new("cmd").args(["/C", "mklink", "/J"]).args([root.join("link"), t.0.join("outside")]).output().unwrap();
+        assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
+
+        let tree = scan::scan(&root, &HashSet::new(), &mut |_| {}).unwrap();
+        assert_eq!(tree.files.len(), 1, "a hard-linked file is listed once");
+        assert!(tree.dirs.iter().all(|d| d.name != "link"));
+        let total = tree.dirs[0].total;
+        assert!((1 << 20..2 << 20).contains(&total), "hardlink or junction counted twice: {total}");
     }
 }
