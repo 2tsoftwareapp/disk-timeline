@@ -6,12 +6,13 @@ Written 2026-12-29 against commit 45c8b77. All phases are implemented since; the
 
 | Phase | State |
 |---|---|
-| 0. CI | Done. Tests and clippy run on GitHub for Linux and macOS |
+| 0. CI | Done. Tests and clippy run on GitHub for Linux, macOS and Windows |
 | 1. File-level diff | Done |
 | 2. Growth history per folder | Done. The view is called "History" |
 | 3. Large and old files, export, ignored folders, alert settings | Done |
 | 4. File types, insights, overview | Done |
 | 5. Duplicates, HTML report | Done |
+| Windows version | Done, after this plan. Tested on GitHub's Windows machine only |
 
 **Where it differs**
 - The duplicate search does not run at idle priority. It rests after each read for as long as the read took.
@@ -26,6 +27,7 @@ Written 2026-12-29 against commit 45c8b77. All phases are implemented since; the
 **Still open**
 - The insight thresholds are a first guess. They need 14 days of real scans to be tuned.
 - The new version has not scanned a whole home folder yet.
+- The Windows version has not been used on a person's own computer yet: the warning for things too big for the Recycle Bin, OneDrive folders and the icon after signing in are untried.
 
 ## Where the app stood
 

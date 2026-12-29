@@ -7,13 +7,13 @@
 </p>
 
 <p align="center">
-  <img alt="macOS and Linux" src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux-338ced">
+  <img alt="macOS, Windows and Linux" src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-338ced">
   <a href="https://github.com/2tsoftwareapp/disk-timeline/actions/workflows/ci.yml"><img alt="Tests" src="https://github.com/2tsoftwareapp/disk-timeline/actions/workflows/ci.yml/badge.svg"></a>
   <img alt="Rust" src="https://img.shields.io/badge/Rust-2024-e76624">
   <img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-0aac23">
 </p>
 
-Disk usage tools show what takes up space now. **Disk Timeline shows what grew.** It records the size of every folder on a schedule and compares any two scans. It runs on macOS and Linux, and nothing leaves your machine. [Website](https://2tsoftwareapp.github.io/disk-timeline/)
+Disk usage tools show what takes up space now. **Disk Timeline shows what grew.** It records the size of every folder on a schedule and compares any two scans. It runs on macOS, Windows and Linux, and nothing leaves your machine. [Website](https://2tsoftwareapp.github.io/disk-timeline/)
 
 | List | Treemap |
 |---|---|
@@ -54,7 +54,7 @@ The banner is an illustration. The screenshots show the app on a made-up home fo
 
 ```mermaid
 flowchart LR
-    T["Daily timer<br/>launchd or systemd"] --> S["disk-timeline scan"]
+    T["Daily timer<br/>launchd, Task Scheduler or systemd"] --> S["disk-timeline scan"]
     B["Scan now button"] --> S
     S --> D[("SQLite history")]
     D --> U["Changes · Files · Overview"]
@@ -88,6 +88,26 @@ The menu bar icon appears with the app and stays when you close the window. Its 
 - **Show in menu bar at login** starts the icon without opening a window.
 
 Both are also listed under System Settings › General › Login Items.
+
+### Windows
+
+Needs Windows 10 version 1809 or later, and to build it the Visual Studio C++ build tools and [Inno Setup 6](https://jrsoftware.org/isinfo.php).
+
+```powershell
+git clone https://github.com/2tsoftwareapp/disk-timeline.git
+cd disk-timeline
+cargo build --release --locked
+& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" scripts\windows-setup.iss
+```
+
+Then run `target\Disk-Timeline-Setup.exe`. It installs for your account only and needs no administrator rights. The setup is not signed, so Windows may warn about it.
+
+The icon in the notification area appears with the app and stays when you close the window. Click it to open the window; the other mouse button opens its menu, which has two switches, both off at first:
+
+- **Scan every day** adds a task to the Task Scheduler that scans about once a day, with low priority. If the computer was asleep or off, it catches up.
+- **Start with Windows** starts the icon without opening a window.
+
+Uninstalling removes both and keeps your history.
 
 ### Linux
 
@@ -130,7 +150,7 @@ The daily scan runs at idle CPU and disk priority.
 
 ## Update
 
-Pull, then build again the same way. On macOS, quit the app first, from its menu bar icon too. History from older versions keeps working. Scans made before files were recorded can still be compared by folder; the app says so where it has no file details.
+Pull, then build again the same way. On macOS and Windows, quit the app first, from its icon too. History from older versions keeps working. Scans made before files were recorded can still be compared by folder; the app says so where it has no file details.
 
 ## Source
 
@@ -139,11 +159,12 @@ Pull, then build again the same way. On macOS, quit the app first, from its menu
 | `src/state.rs`, `src/state/` | What the window knows and how input changes it |
 | `src/ui/` | The pages: changes, files, overview, settings, trash |
 | `src/theme.rs`, `src/widgets.rs` | Colours, fonts, pen strokes and shared controls |
-| `src/scan.rs`, `src/db.rs` | Walking the disk and keeping history |
+| `src/scan.rs`, `src/disk/`, `src/db.rs` | Walking the disk, what each system says about a file, and keeping history |
 | `src/files.rs`, `src/insights.rs`, `src/duplicates.rs` | Comparing files and types, unusual growth, equal files |
 | `src/rules.rs`, `src/settings.rs`, `src/export.rs` | Ignored folders, alert limits, saved reports |
 | `src/actions.rs`, `src/desktop/` | The desktop tools the app calls, per platform |
-| `src/alerts.rs`, `src/tray.rs`, `src/menu_bar.rs` | Scheduled scan, notifications, and the panel icon on Linux and macOS |
+| `src/alerts.rs`, `src/tray.rs`, `src/menu_bar.rs` | Scheduled scan, notifications, and the icon in the panel, the menu bar or the notification area |
+| `src/windows_api.rs` | The calls into Windows, and the only unsafe code |
 
 ## Use
 
@@ -155,7 +176,7 @@ disk-timeline tray       # stay in the panel
 disk-timeline export --format csv [DIR]   # latest two scans as csv, json or html
 ```
 
-`export` prints to the terminal, so send it to a file: `disk-timeline export --format html > report.html`. On macOS the command is `~/Applications/"Disk Timeline.app"/Contents/MacOS/disk-timeline`.
+`export` prints to the terminal, so send it to a file: `disk-timeline export --format html > report.html`. On macOS the command is `~/Applications/"Disk Timeline.app"/Contents/MacOS/disk-timeline`. On Windows it is `& "$env:LOCALAPPDATA\Programs\Disk Timeline\disk-timeline.exe"`; add `| Out-Host` to make PowerShell wait until it is done.
 
 In the window:
 
@@ -168,7 +189,7 @@ The first comparison needs two scans, the forecast 7 days of scans, and unusual 
 
 ## Data
 
-History is kept in `~/.local/share/disk-timeline/db.sqlite` (override with `DISK_TIMELINE_DB`). Nothing is sent over the network. The app keeps three small text files beside it, which you can also edit:
+History is kept in `~/.local/share/disk-timeline/db.sqlite` (on Windows `%LOCALAPPDATA%\disk-timeline\db.sqlite`; override with `DISK_TIMELINE_DB`). Nothing is sent over the network. The app keeps three small text files beside it, which you can also edit:
 
 | File | What it holds |
 |---|---|
@@ -188,6 +209,8 @@ A scan of 32,000 folders, with 7,700 files of 1 MB or more, added 1.2 MB to the 
 
 **Emptying the trash deletes files permanently**, on every disk. The app asks twice.
 
+On Windows, something too big for the Recycle Bin, or on a disk without one, can only be deleted for good. Windows asks before it does that.
+
 ## Development
 
 ```bash
@@ -195,7 +218,7 @@ cargo test --locked
 cargo clippy --locked --all-targets
 ```
 
-Both run on GitHub for Linux and macOS on every push to `main` and every pull request. The tests drive the real window without showing it, and use folders of their own. [PLAN.md](PLAN.md) says what was built, what was measured and what is still open.
+Both run on GitHub for Linux, macOS and Windows on every push to `main` and every pull request. The tests drive the real window without showing it, and use folders of their own. [PLAN.md](PLAN.md) says what was built, what was measured and what is still open. On Windows, GitHub also builds the setup, installs it, takes two scans, opens the window and uninstalls it (`scripts/windows-check.ps1`).
 
 ## Built with
 

@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Disk Timeline: see what grew on your disk</title>
-<meta name="description" content="A Mac and Linux app that records folder sizes and shows which folders and files grew between two scans. Open source, offline.">
+<meta name="description" content="A Mac, Windows and Linux app that records folder sizes and shows which folders and files grew between two scans. Open source, offline.">
 <meta name="theme-color" content="#edf0f7">
 <link rel="icon" href="assets/icons/disk-timeline.png">
 <meta property="og:title" content="Disk Timeline: see what grew">
-<meta property="og:description" content="Compare two scans of your disk. For Mac and Linux, open source.">
+<meta property="og:description" content="Compare two scans of your disk. For Mac, Windows and Linux, open source.">
 <meta property="og:image" content="https://2tsoftwareapp.github.io/disk-timeline/assets/screenshots/treemap.png">
 <style>
 @font-face{font-family:Geist;src:url(assets/fonts/Geist.ttf);font-weight:100 900;font-display:swap}
@@ -105,8 +105,8 @@ footer a:focus-visible{outline-color:#fff;outline-offset:-6px}
     <nav class="top" aria-label="Page"><b><img src="assets/icons/disk-timeline.png" alt="">Disk Timeline</b><a href="#views">Views</a><a href="#install">Install</a><a href="#questions">FAQ</a></nav>
     <div class="say">
       <h1>See which folder is eating your disk.</h1>
-      <p>Disk Timeline records folder sizes and compares any two scans. For Mac and Linux, open source, and nothing leaves your machine.</p>
-      <a class="go" href="#install">Install for Mac or Linux</a>
+      <p>Disk Timeline records folder sizes and compares any two scans. For Mac, Windows and Linux, open source, and nothing leaves your machine.</p>
+      <a class="go" href="#install">Install for Mac, Windows or Linux</a>
     </div>
     <p class="read" id="read" aria-live="polite">Since 1 Dec, this example disk gained 98 GB. Videos grew most, by 52 GB.</p>
     <div class="scans" id="scans" role="group" aria-label="Scans of an example disk"></div>
@@ -133,7 +133,7 @@ footer a:focus-visible{outline-color:#fff;outline-offset:-6px}
     <div><dt>Warns you early</dt><dd>You get a notification after 5 GB of growth in about a day, under 10% free, or when the disk could be full within 7 days. You can change all three limits.</dd></div>
     <div><dt>Estimates when it fills up</dt><dd>After 7 days of scans, it works out how long the free space will last.</dd></div>
     <div><dt>Stays in the menu bar or tray</dt><dd>Free space and the last scan, with the window closed. Start a scan from there.</dd></div>
-    <div><dt>Deletes nothing by surprise</dt><dd>Folders go to the trash after a second press. Emptying the trash also asks twice.</dd></div>
+    <div><dt>Deletes nothing by surprise</dt><dd>Folders go to the trash or Recycle Bin after a second press. Emptying it also asks twice.</dd></div>
     <div><dt>Spots what you can rebuild</dt><dd>Tagged caches, node_modules and Rust target folders are marked, so you know what is safe to clear.</dd></div>
     <div><dt>Names the files</dt><dd>See which files of 1 MB or more are new, gone, larger or smaller. The rest is one line, so the numbers add up.</dd></div>
     <div><dt>Finds duplicates</dt><dd>Compares contents, only when you ask. It never offers to delete the last copy.</dd></div>
@@ -146,7 +146,7 @@ footer a:focus-visible{outline-color:#fff;outline-offset:-6px}
   <div class="lead">
     <h2>Build it once.</h2>
     <p>There is no ready-made download yet. A few commands build the app from source.</p>
-    <div class="os" role="group" aria-label="Your system" hidden><button type="button" data-os="mac">Mac</button><button type="button" data-os="linux">Linux</button></div>
+    <div class="os" role="group" aria-label="Your system" hidden><button type="button" data-os="mac">Mac</button><button type="button" data-os="windows">Windows</button><button type="button" data-os="linux">Linux</button></div>
   </div>
   <div>
     <div class="steps" id="mac">
@@ -157,6 +157,16 @@ scripts/macos-app.sh
 open ~/Applications/"Disk Timeline.app"</pre></div>
       <div class="step"><header><span>2. Full Disk Access</span></header><p>Press “Open Settings” in the app and turn on Disk Timeline, then quit and reopen it. After a rebuild you may need to allow it again.</p></div>
       <div class="step"><header><span>3. Daily scan and menu bar</span></header><p>Click the bars in the menu bar. Turn on “Scan every day”, and “Show in menu bar at login” if you want the icon there after a restart.</p></div>
+    </div>
+    <div class="steps" id="windows">
+      <h3>Windows</h3>
+      <div class="step"><header><span>1. Setup (Windows 10 1809 or later, Visual Studio C++ build tools, Inno Setup 6 and a recent stable Rust)</span><button type="button">Copy</button></header><pre>git clone https://github.com/2tsoftwareapp/disk-timeline.git
+cd disk-timeline
+cargo build --release --locked
+&amp; "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" scripts\windows-setup.iss
+target\Disk-Timeline-Setup.exe</pre></div>
+      <div class="step"><header><span>2. Install</span></header><p>The setup needs no administrator rights. It is not signed, so Windows may warn about it.</p></div>
+      <div class="step"><header><span>3. Daily scan and icon</span></header><p>Open the menu of the icon in the notification area with the right mouse button. Turn on “Scan every day”, and “Start with Windows” if you want the icon there after a restart.</p></div>
     </div>
     <div class="steps" id="linux">
       <h3>Linux</h3>
@@ -183,7 +193,7 @@ sed "s|@HOME@|$HOME|" assets/disk-timeline-tray.desktop > ~/.config/autostart/di
   <h2>Questions</h2>
   <dl>
     <div><dt>Does it send anything over the network?</dt><dd>No. The history is a SQLite file in ~/.local/share/disk-timeline.</dd></div>
-    <div><dt>Which systems does it run on?</dt><dd>macOS 15 or later, and Linux. There is no Windows version.</dd></div>
+    <div><dt>Which systems does it run on?</dt><dd>macOS 15 or later, Windows 10 version 1809 or later, and Linux.</dd></div>
     <div><dt>When do I see the first comparison?</dt><dd>After two scans. Press “Scan now” twice, or wait for the daily scan.</dd></div>
     <div><dt>Will the daily scan slow my machine down?</dt><dd>It runs at low CPU and disk priority, and never reads what is inside your files. On Linux, memory is also capped at 1 GB.</dd></div>
     <div><dt>Why does it ask for Full Disk Access on a Mac?</dt><dd>macOS hides protected folders and the Trash from apps until you allow it. Without access, a scan misses those folders, so the daily scan waits until you turn it on.</dd></div>
@@ -274,7 +284,8 @@ const showSystem = (os) => {
 };
 for (const button of systems) button.addEventListener('click', () => showSystem(button.dataset.os));
 document.querySelector('.os').hidden = false;
-showSystem(/Linux|X11/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent) ? 'linux' : 'mac');
+const agent = navigator.userAgent;
+showSystem(/Windows/.test(agent) ? 'windows' : /Linux|X11/.test(agent) && !/Android/.test(agent) ? 'linux' : 'mac');
 for (const button of document.querySelectorAll('.step button')) button.addEventListener('click', async () => {
   await navigator.clipboard.writeText(button.closest('.step').querySelector('pre').textContent);
   button.textContent = 'Copied';
