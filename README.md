@@ -3,6 +3,10 @@
 </p>
 
 <p align="center">
+  <img src="assets/icons/disk-timeline.png" alt="Disk Timeline logo" width="96">
+</p>
+
+<p align="center">
   <img alt="Linux" src="https://img.shields.io/badge/platform-Linux-338ced">
   <img alt="Rust" src="https://img.shields.io/badge/Rust-2024-e76624">
   <img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-0aac23">
@@ -10,13 +14,18 @@
 
 Disk usage tools show what takes up space now. **Disk Timeline shows what grew.** It records folder sizes on a schedule and compares any two scans.
 
-The picture above is an illustration with made-up data, not a screenshot.
+| List | Treemap |
+|---|---|
+| ![The list of folders ranked by growth](assets/screenshots/list.png) | ![The treemap of folder sizes](assets/screenshots/treemap.png) |
+
+The banner is an illustration. The screenshots show the app on a made-up home folder.
 
 ## Features
 
 | | |
 |---|---|
 | 📅 **Compare** | Pick two scanned days, or press a bar on the timeline |
+| 🔢 **At a glance** | How much the folder grew or shrank, the folder that moved most, and how full the disk is |
 | 📈 **Biggest growth** | Where the new bytes sit, across all levels, without counting them twice |
 | 🟦 **Treemap** | Folders sized by what they hold now, marked ▲ or ▼ when they changed |
 | 📂 **Several folders** | Home plus any folder you add |
@@ -76,6 +85,16 @@ sed "s|@HOME@|$HOME|" assets/disk-timeline-tray.desktop > ~/.config/autostart/di
 
 The daily scan runs at idle CPU and disk priority.
 
+## Source
+
+| Path | What is in it |
+|---|---|
+| `src/state.rs` | What the window knows and how input changes it |
+| `src/ui/` | The page: header, headline number, calendar, list, treemap, trash |
+| `src/theme.rs`, `src/widgets.rs` | Colours, fonts, pen strokes and shared controls |
+| `src/scan.rs`, `src/db.rs` | Walking the disk and keeping history |
+| `src/alerts.rs`, `src/tray.rs` | Scheduled scan, notifications and the panel icon |
+
 ## Use
 
 ```bash
@@ -101,7 +120,7 @@ History is kept in `~/.local/share/disk-timeline/db.sqlite` (override with `DISK
 
 ## Built with
 
-[Rune](https://github.com/anomalyco/rune) (pre-release, pinned to one commit) and [rusqlite](https://github.com/rusqlite/rusqlite).
+[Rune](https://github.com/anomalyco/rune) (pre-release, pinned to one commit), [rusqlite](https://github.com/rusqlite/rusqlite) and [ksni](https://github.com/iovxw/ksni). Fonts: [Geist](assets/fonts/OFL-Geist.txt) and [Patrick Hand](assets/fonts/OFL-PatrickHand.txt), both under the SIL Open Font License.
 
 ## License
 
