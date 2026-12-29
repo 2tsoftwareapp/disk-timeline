@@ -1,175 +1,146 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Disk Timeline: see what grew on your disk</title>
 <meta name="description" content="A Mac and Linux app that records folder sizes and shows what grew between two scans. Open source, offline.">
-<meta name="theme-color" content="#0b0b0d">
+<meta name="theme-color" content="#edf0f7">
 <link rel="icon" href="assets/icons/disk-timeline.png">
 <meta property="og:title" content="Disk Timeline: see what grew">
 <meta property="og:description" content="Compare two scans of your disk. For Mac and Linux, open source.">
-<meta property="og:image" content="https://2tsoftwareapp.github.io/disk-timeline/assets/screenshots/list.png">
+<meta property="og:image" content="https://2tsoftwareapp.github.io/disk-timeline/assets/screenshots/treemap.png">
 <style>
 @font-face{font-family:Geist;src:url(assets/fonts/Geist.ttf);font-weight:100 900;font-display:swap}
-@font-face{font-family:Hand;src:url(assets/fonts/PatrickHand.ttf);font-display:swap}
-:root{--bg:#0b0b0d;--card:#141416;--raised:#1d1d1f;--line:#ffffff17;--text:#f5f5f7;--dim:#a1a1a6;--blue:#336cfa;--orange:#ff9f0a;--red:#ff5c5c;--paper:#f4f2ec}
-*{box-sizing:border-box;margin:0;padding:0}
-html{scroll-behavior:smooth}
-body{background:var(--bg);color:var(--text);font:16px/1.55 Geist,system-ui,sans-serif;overflow-x:hidden}
-a{color:inherit;text-decoration:none}
-.wrap{max-width:1152px;margin:0 auto;padding:0 24px}
-h1,h2,h3{letter-spacing:-.025em;line-height:1.08;font-weight:600;text-wrap:balance}
-h1{font-size:clamp(44px,8vw,80px)}
-h2{font-size:clamp(32px,4.6vw,48px);text-align:center;margin-bottom:40px}
-section{padding:72px 0;scroll-margin-top:80px}
-.hand{font-family:Hand,cursive;font-weight:400;letter-spacing:0}
-.dim{color:var(--dim)}
-nav{position:sticky;top:12px;z-index:9;margin:12px auto 0;width:max-content;max-width:calc(100% - 24px);display:flex;align-items:center;gap:28px;padding:8px 8px 8px 14px;border:1px solid var(--line);border-radius:14px;background:#141416cc;backdrop-filter:blur(14px);font-size:14px}
-nav .brand{display:flex;align-items:center;gap:8px;font-weight:600;white-space:nowrap}
-nav .links{display:flex;gap:20px;color:var(--dim)}
-nav .links a:hover{color:var(--text)}
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:12px 22px;border-radius:11px;font-weight:600;font-size:15px;background:var(--raised);border:1px solid var(--line);transition:transform .12s,filter .15s}
-.btn:hover{filter:brightness(1.18)}
-.btn:active{transform:scale(.97)}
-.btn.primary{background:var(--blue);border-color:transparent}
-nav .btn{padding:7px 14px;font-size:13px;border-radius:9px}
-.hero{position:relative;text-align:center;padding:88px 24px 56px}
-.hero h1 img{width:.82em;height:.82em;vertical-align:-.08em}
-.hero h1 em{font-style:normal;color:var(--blue);position:relative;white-space:nowrap}
-.hero p{font-size:19px;color:var(--dim);margin:22px auto 32px;max-width:34em}
-.cta{display:flex;gap:12px;justify-content:center;flex-wrap:wrap}
-svg.ink{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;overflow:visible}
-svg.ink path{stroke-dasharray:1;stroke-dashoffset:1;animation:draw 1.1s .25s cubic-bezier(.2,.7,.2,1) forwards}
-@keyframes draw{to{stroke-dashoffset:0}}
-.under{position:absolute;left:0;bottom:-.16em;width:100%;height:.22em;color:var(--orange)}
-.doodle{position:absolute;font-family:Hand,cursive;font-size:20px;line-height:1.35;text-align:left;pointer-events:none}
-.note{left:0;top:78px;width:196px;padding:16px 18px;border:2px solid #8a8a90;border-radius:14px 18px 12px 20px;transform:rotate(-5deg)}
-.note b{font-weight:400;color:var(--red);float:right}
-.note s{color:var(--dim)}
-.fan{right:0;top:84px;width:196px;color:var(--dim)}
-.fan div{display:flex;align-items:center;gap:10px;margin:0 0 14px 44px}
-.fan div:nth-of-type(2){margin-left:76px}
-.fan i{width:38px;height:38px;flex:none;border:2px solid currentColor;border-radius:50%;display:grid;place-items:center;font-style:normal;font-size:17px}
-.fan svg{position:absolute;left:-14px;top:14px;color:var(--blue)}
-.paper{background:var(--paper);color:#1d1d1f;border-radius:22px;padding:44px;display:grid;grid-template-columns:5fr 7fr;gap:36px;align-items:center;box-shadow:0 30px 90px -40px #336cfa55}
-.paper .hand{font-size:clamp(34px,4.6vw,56px);line-height:1.12}
-.ring{display:inline-block;position:relative;color:var(--blue);font-size:1.9em;padding:0 .22em}
-.ring svg{position:absolute;inset:-6% -8%;width:116%;height:112%;color:var(--orange)}
-.shot{display:block;width:100%;height:auto;border-radius:12px;border:1px solid var(--line)}
-.tour{display:grid;grid-template-columns:240px 1fr;gap:24px;align-items:start}
-.tabs{display:flex;flex-direction:column;gap:6px}
-.tabs button{all:unset;cursor:pointer;padding:14px 16px;border-radius:14px;border:1px solid transparent}
-.tabs button:hover{background:var(--card)}
-.tabs button:focus-visible{outline:2px solid var(--blue)}
-.tabs button[aria-selected=true]{background:var(--raised);border-color:var(--line)}
-.tabs strong{display:block;font-size:15px}
-.tabs span{display:none;color:var(--dim);font-size:13px;margin-top:4px}
-.tabs button[aria-selected=true] span{display:block}
-.caption{font-size:24px;color:var(--dim);text-align:center;margin-top:14px}
-.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:26px}
-.card svg{width:30px;height:30px;color:var(--c,var(--blue));margin-bottom:16px}
-.card h3{font-size:19px;margin-bottom:8px}
-.card p{color:var(--dim);font-size:15px}
-.steps{display:grid;gap:14px;max-width:760px;margin:0 auto}
-.step{background:var(--card);border:1px solid var(--line);border-radius:16px;overflow:hidden}
-.step header{display:flex;justify-content:space-between;align-items:center;padding:12px 16px;border-bottom:1px solid var(--line);font-size:14px}
-.steps+.steps{margin-top:36px}
+/* The folder colours are the ones the app's treemap uses. */
+:root{--free:#edf0f7;--ink:#1a1730;--soft:#565370;--line:#c9cede;--violet:#6a5ca6;--green:#117a1c;--teal:#0c755f;--plum:#9d3560;--brick:#a44545;--blue:#235fa6;--gold:#8f5d0e;--gap:4px;--pad:clamp(20px,3.2vw,48px)}
+*{box-sizing:border-box;margin:0}
+html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
+body{background:var(--free);color:var(--ink);font:400 17px/1.55 Geist,system-ui,sans-serif}
+a{color:inherit;text-underline-offset:.2em;text-decoration-thickness:1px}
+a:hover{text-decoration-thickness:2px}
+:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+h1,h2,h3{text-wrap:balance;font-weight:700}
+h1{font-size:clamp(40px,4.7vw,80px);line-height:.98;letter-spacing:-.045em}
+h2{font-size:clamp(32px,3.6vw,56px);line-height:1.02;letter-spacing:-.04em}
+h3{font-size:18px;line-height:1.3;letter-spacing:-.01em}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+
+.hero{position:relative;height:max(100svh,680px);overflow:hidden}
+.copy{position:relative;z-index:1;width:41%;height:100%;padding:var(--pad);display:flex;flex-direction:column}
+.top{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;font-size:15px}
+.top b{display:flex;align-items:center;gap:8px;margin-right:auto}
+.top img{width:26px;height:26px}
+.say{margin:auto 0}
+.say p{margin:22px 0 26px;max-width:34em;font-size:18px;color:var(--soft)}
+.go{display:inline-block;background:var(--ink);color:#fff;padding:14px 22px;border-radius:6px;font-weight:600;text-decoration:none}
+.go:hover{background:#36315c}
+.scans{display:flex;align-items:flex-end;gap:var(--gap);max-width:430px}
+.scans button{flex:1;padding:0;font-size:13px;color:var(--soft);text-align:left;border-radius:4px}
+.scans i{display:block;margin-bottom:6px;border-radius:4px;background:#b9c0d6}
+.scans button:hover i{background:#8f98b8}
+.scans [aria-pressed=true]{color:var(--ink);font-weight:600}
+.scans [aria-pressed=true] i{background:var(--ink)}
+.read{min-height:3.1em;margin-bottom:14px;max-width:430px;font-size:16px}
+.map{position:absolute;inset:0}
+.tile{position:absolute;padding:var(--gap) 0 0 var(--gap);transition:left .7s,top .7s,width .7s,height .7s;transition-timing-function:cubic-bezier(.3,.8,.3,1)}
+.tile div{height:100%;padding:14px 16px;border-radius:6px;color:#fff;background:var(--c);overflow:hidden;line-height:1.3}
+.tile strong{display:block;font-size:clamp(17px,1.7vw,26px);letter-spacing:-.02em;font-weight:600}
+.tile span{display:block;font-variant-numeric:tabular-nums;font-size:15px}
+
+.views{display:grid;grid-template-columns:repeat(12,1fr);gap:var(--gap);padding:var(--gap) 0}
+.view{grid-column:span 5;display:flex;flex-direction:column;color:#fff;background:var(--c);border-radius:6px;padding:var(--pad) var(--pad) 0;overflow:hidden}
+.view.wide{grid-column:span 7}
+.view p{margin:12px 0 36px;max-width:32em}
+.view img{display:block;width:100%;height:auto;margin-top:auto;border-radius:10px 10px 0 0}
+.view .near{width:150%;max-width:none;border-radius:10px 0 0 0}
+.fine{padding:14px var(--pad) 0;font-size:14px;color:var(--soft)}
+
+.split{display:grid;grid-template-columns:5fr 7fr;gap:40px var(--pad);padding:clamp(72px,9vw,140px) var(--pad)}
+.split>h2,.lead{position:sticky;top:var(--pad);align-self:start}
+dl{display:grid;grid-template-columns:1fr 1fr;gap:36px var(--pad)}
+dt{font-weight:600;font-size:19px;letter-spacing:-.015em}
+dd{margin:6px 0 0;color:var(--soft);max-width:34em}
+
+.install{background:var(--teal);color:#fff;border-radius:6px}
+.install :focus-visible{outline-color:#fff}
+.lead p{margin-top:18px;max-width:28em}
+.os{display:flex;gap:var(--gap);margin-top:28px}
+.os button{padding:12px 24px;border-radius:6px;background:#0a5f4d;font-weight:600}
+.os button:hover{background:#084f40}
+.os [aria-pressed=true],.os [aria-pressed=true]:hover{background:#fff;color:#0a5f4d}
+.steps{display:grid;gap:30px;min-width:0}
+.steps+.steps{margin-top:48px}
 .steps[hidden],.os[hidden]{display:none}
-.step>p{padding:14px 16px;font-size:14px;color:var(--dim)}
-.os{display:flex;justify-content:center;gap:6px;margin-bottom:22px}
-.os button{all:unset;cursor:pointer;padding:9px 20px;border-radius:12px;border:1px solid var(--line);color:var(--dim);font-size:14px}
-.os button:hover{color:var(--text)}
-.os button:focus-visible{outline:2px solid var(--blue)}
-.os button[aria-pressed=true]{background:var(--raised);color:var(--text)}
-.step button{all:unset;cursor:pointer;font-size:12px;color:var(--dim);padding:4px 10px;border:1px solid var(--line);border-radius:7px}
-.step button:hover{color:var(--text)}
-.step button:focus-visible{outline:2px solid var(--blue)}
-pre{padding:16px;overflow-x:auto;font:13px/1.75 ui-monospace,"SF Mono",Menlo,Consolas,monospace;color:#d6d6db}
-.faq{max-width:760px;margin:0 auto;border:1px solid var(--line);border-radius:18px;background:var(--card)}
-details{border-bottom:1px solid var(--line);padding:0 22px}
-details:last-child{border:0}
-summary{cursor:pointer;padding:18px 0;font-weight:600;list-style:none;display:flex;justify-content:space-between;gap:16px}
-summary::after{content:"+";color:var(--dim)}
-details[open] summary::after{content:"−"}
-details p{color:var(--dim);padding-bottom:18px}
-.end{text-align:center;padding:96px 24px 72px}
-.end h2{margin-bottom:30px}
-.end h2 span{position:relative;display:inline-block}
-footer{border-top:1px solid var(--line);padding:28px 0;font-size:14px;color:var(--dim)}
-footer .wrap{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}
-@media(max-width:1199px){.doodle{display:none}}
-@media(max-width:860px){.paper{grid-template-columns:1fr;padding:28px;text-align:center}.tour{grid-template-columns:1fr}.tabs{flex-direction:row;flex-wrap:wrap;justify-content:center}.tabs span,.tabs button[aria-selected=true] span{display:none}.tabs button{padding:8px 14px}.grid{grid-template-columns:1fr 1fr}}
-@media(max-width:600px){nav .links{display:none}nav{gap:16px}.grid{grid-template-columns:1fr}section{padding:52px 0}}
-@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}svg.ink path{animation:none;stroke-dashoffset:0}.btn{transition:none}}
+.step{min-width:0}
+.step header{display:flex;justify-content:space-between;align-items:center;gap:16px;font-weight:600}
+.step header button{padding:6px 12px;border-radius:6px;background:#0a5f4d;font-size:14px}
+.step header button:hover{background:#084f40}
+.step pre{margin-top:10px;padding:18px;border-radius:6px;background:#073f33;overflow-x:auto;font:14px/1.7 ui-monospace,SFMono-Regular,Menlo,monospace}
+.step p{margin-top:6px;max-width:38em}
+.needs{font-size:15px}
+
+footer{display:grid;grid-template-columns:6fr 3fr 2fr;gap:var(--gap);padding-top:var(--gap)}
+footer a,footer p{min-height:150px;padding:16px var(--pad);border-radius:6px 6px 0 0;background:var(--c);color:#fff;font-weight:600;font-size:clamp(18px,1.8vw,26px);letter-spacing:-.02em;text-decoration:none}
+footer a:hover{text-decoration:underline}
+footer a:focus-visible{outline-color:#fff;outline-offset:-6px}
+
+@media(max-width:900px){
+  .hero{height:auto;overflow:visible}
+  .copy{width:auto;height:auto}
+  .say{margin:64px 0 40px}
+  .map{position:relative;height:580px}
+  .view,.view.wide{grid-column:1/-1}
+  .split{grid-template-columns:minmax(0,1fr)}
+  .split>h2,.lead{position:static}
+}
+@media(max-width:560px){dl{grid-template-columns:1fr;gap:26px}.tile div{padding:9px 10px}.tile span{font-size:13px}footer{grid-template-columns:1fr 1fr}footer a:first-child{grid-column:1/-1}footer a,footer p{min-height:96px;border-radius:6px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.tile{transition:none}}
 </style>
 </head>
 <body>
-<nav>
-  <a class="brand" href="#top"><img src="assets/icons/disk-timeline.png" alt="" width="24" height="24">Disk Timeline</a>
-  <div class="links"><a href="#tour">Tour</a><a href="#features">Features</a><a href="#install">Install</a><a href="#faq">FAQ</a></div>
-  <a class="btn primary" href="https://github.com/2tsoftwareapp/disk-timeline">GitHub</a>
-</nav>
-
-<main id="top">
-<div class="wrap hero">
-  <div class="doodle note" aria-hidden="true">Videos <b>+4 GB</b><br>.cache <b>+2 GB</b><br>target <b>+1 GB</b><br><s>no idea why</s></div>
-  <div class="doodle fan" aria-hidden="true">
-    <svg class="ink" width="80" height="150" viewBox="0 0 80 150"><path pathLength="1" d="M2 70 C 26 62 34 26 50 18 M40 16 L51 17 L47 28"/><path pathLength="1" d="M4 74 C 30 74 48 72 82 72 M72 65 L83 72 L72 80"/><path pathLength="1" d="M2 80 C 24 88 34 122 50 130 M40 132 L51 131 L47 120"/></svg>
-    <div><i>▶</i>videos</div><div><i>↻</i>caches</div><div><i>⚙</i>builds</div>
+<main>
+<div class="hero">
+  <div class="copy">
+    <nav class="top" aria-label="Page"><b><img src="assets/icons/disk-timeline.png" alt="">Disk Timeline</b><a href="#views">Views</a><a href="#install">Install</a><a href="#questions">FAQ</a></nav>
+    <div class="say">
+      <h1>See which folder is eating your disk.</h1>
+      <p>Disk Timeline records folder sizes and compares any two scans. For Mac and Linux, open source, and nothing leaves your machine.</p>
+      <a class="go" href="#install">Install for Mac or Linux</a>
+    </div>
+    <p class="read" id="read" aria-live="polite">Since 1 Dec, this example disk gained 98 GB. Videos grew most, by 52 GB.</p>
+    <div class="scans" id="scans" role="group" aria-label="Scans of an example disk"></div>
   </div>
-  <h1>Your <img src="assets/icons/disk-timeline.png" alt=""> disk got full.<br>See <em>what grew.<svg class="ink under" viewBox="0 0 220 16" preserveAspectRatio="none" aria-hidden="true"><path pathLength="1" d="M6 8 C 60 2 130 11 214 4"/><path pathLength="1" d="M40 13 C 90 9 140 13 186 10"/></svg></em></h1>
-  <p>Disk Timeline records folder sizes on a schedule and compares any two scans. For Mac and Linux, open source, and nothing leaves your machine.</p>
-  <div class="cta"><a class="btn primary" href="#install">Install for Mac or Linux</a><a class="btn" href="#tour">See it in action</a></div>
+  <div class="map" id="map" aria-hidden="true"></div>
 </div>
 
-<div class="wrap">
-  <div class="paper">
-    <div class="hand">Compare
-      <span class="ring">2<svg class="ink" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path pathLength="1" d="M58 6 C 22 0 3 26 5 52 C 8 84 34 97 60 93 C 90 87 99 62 94 38 C 89 16 70 6 42 9"/></svg></span>
-      <br>scans, not<br>a thousand folders.</div>
-    <img class="shot" src="assets/screenshots/list.png" width="960" height="760" alt="Folders ranked by how much they grew between two scans">
-  </div>
-</div>
+<section class="views" id="views" aria-label="Views">
+  <article class="view wide" style="--c:var(--violet)"><h2>What grew?</h2><p>Every folder, ranked by how much it gained between two scans. Open one to go deeper.</p><img src="assets/screenshots/list.png" width="960" height="760" loading="lazy" alt="Folders ranked by growth, with Videos first at +120 MB"></article>
+  <article class="view" style="--c:var(--plum)"><h2>Since when?</h2><p>Compare with yesterday, a week ago, a month ago, or any two days you pick.</p><img class="near" src="assets/screenshots/calendar.png" width="960" height="760" loading="lazy" alt="A calendar with 17 to 29 December selected"></article>
+  <article class="view" style="--c:var(--gold)"><h2>Where exactly?</h2><p>The folders where the new bytes really sit, at any depth. No byte is counted twice.</p><img src="assets/screenshots/growth.png" width="960" height="760" loading="lazy" alt="The biggest growth across all folder levels"></article>
+  <article class="view wide" style="--c:var(--blue)"><h2>What holds the most?</h2><p>A map of the disk as it is now. Each folder is drawn to size and marked if it grew or shrank.</p><img src="assets/screenshots/treemap.png" width="960" height="760" loading="lazy" alt="A treemap of folders sized by what they hold"></article>
+</section>
+<p class="fine">Screenshots show a made-up home folder.</p>
 
-<section id="tour">
-  <div class="wrap">
-    <h2>From “it’s full”<br>to the folder that did it.</h2>
-    <div class="tour">
-      <div class="tabs" role="tablist" aria-label="Views">
-        <button role="tab" aria-selected="true" data-img="list" data-note="ranked, biggest first"><strong>Ranked list</strong><span>Every folder, sorted by how much it grew. Open one to go deeper.</span></button>
-        <button role="tab" aria-selected="false" data-img="growth" data-note="no byte counted twice"><strong>Biggest growth</strong><span>Where the new bytes sit, across all levels.</span></button>
-        <button role="tab" aria-selected="false" data-img="treemap" data-note="big box, big folder"><strong>Treemap</strong><span>Folders sized by what they hold now, marked ▲ or ▼.</span></button>
-        <button role="tab" aria-selected="false" data-img="calendar" data-note="pick any two days"><strong>Calendar</strong><span>Compare yesterday, a week, a month, or your own range.</span></button>
-      </div>
-      <div>
-        <img class="shot" id="stage" src="assets/screenshots/list.png" width="960" height="760" alt="Ranked list view">
-        <p class="hand caption" id="note">ranked, biggest first</p>
-      </div>
-    </div>
-    <p class="dim" style="text-align:center;font-size:13px">Screenshots show a made-up home folder.</p>
-  </div>
+<section class="split" id="features">
+  <h2>It keeps count while you do other things.</h2>
+  <dl>
+    <div><dt>Scans every day</dt><dd>About once a day in the background, at low CPU and disk priority. You turn it on once.</dd></div>
+    <div><dt>Warns you early</dt><dd>You get a notification after 5 GB of growth in about a day, under 10% free, or when the disk could be full within 7 days.</dd></div>
+    <div><dt>Estimates when it fills up</dt><dd>After 7 days of scans, it works out how long the free space will last.</dd></div>
+    <div><dt>Stays in the menu bar or tray</dt><dd>Free space and the last scan, with the window closed. Start a scan from there.</dd></div>
+    <div><dt>Deletes nothing by surprise</dt><dd>Folders go to the trash after a second press. Emptying the trash also asks twice.</dd></div>
+    <div><dt>Spots what you can rebuild</dt><dd>Tagged caches, node_modules and Rust target folders are marked, so you know what is safe to clear.</dd></div>
+  </dl>
 </section>
 
-<section id="features">
-  <div class="wrap">
-    <h2>Keeps watching<br>when the window is closed.</h2>
-    <div class="grid">
-      <article class="card"><svg class="ink" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><h3>Daily scan</h3><p>Scans about once a day in the background, at low CPU and disk priority.</p></article>
-      <article class="card" style="--c:var(--orange)"><svg class="ink" viewBox="0 0 24 24"><path d="M6 17h12l-2-3v-4a4 4 0 0 0-8 0v4z M10 20h4"/></svg><h3>Alerts</h3><p>A notification on 5 GB of growth in about a day, under 10% free, or full within 7 days.</p></article>
-      <article class="card" style="--c:#0aac23"><svg class="ink" viewBox="0 0 24 24"><path d="M3 17l6-6 4 4 8-8 M15 7h6v6"/></svg><h3>Forecast</h3><p>After 7 days of scans, an estimate of when the disk fills up.</p></article>
-      <article class="card" style="--c:#9887ef"><svg class="ink" viewBox="0 0 24 24"><path d="M4 6h16v4H4z M6 10v10h12V10 M10 14h4"/></svg><h3>Menu bar or tray icon</h3><p>Free space and last scan at a glance. Open the window or scan now.</p></article>
-      <article class="card" style="--c:var(--red)"><svg class="ink" viewBox="0 0 24 24"><path d="M5 7h14 M9 7V4h6v3 M7 7l1 13h8l1-13"/></svg><h3>Careful cleanup</h3><p>Folders go to the trash, after a second press. Emptying it also asks twice.</p></article>
-      <article class="card" style="--c:#00a888"><svg class="ink" viewBox="0 0 24 24"><path d="M5 12a7 7 0 0 1 12-5l2 2 M19 4v5h-5 M19 12a7 7 0 0 1-12 5l-2-2 M5 20v-5h5"/></svg><h3>Rebuild hints</h3><p>Tagged caches, node_modules and Rust target folders are marked as rebuildable.</p></article>
-    </div>
-  </div>
-</section>
-
-<section id="install">
-  <div class="wrap">
+<section class="split install" id="install">
+  <div class="lead">
     <h2>Build it once.</h2>
+    <p>There is no ready-made download yet. A few commands build the app from source.</p>
     <div class="os" role="group" aria-label="Your system" hidden><button type="button" data-os="mac">Mac</button><button type="button" data-os="linux">Linux</button></div>
+  </div>
+  <div>
     <div class="steps" id="mac">
       <h3>Mac</h3>
       <div class="step"><header><span>1. App (macOS 15 or later, Xcode command line tools and a recent stable Rust)</span><button type="button">Copy</button></header><pre>git clone https://github.com/2tsoftwareapp/disk-timeline.git
@@ -195,41 +166,94 @@ mkdir -p ~/.local/share/applications
 sed "s|@HOME@|$HOME|" assets/disk-timeline.desktop > ~/.local/share/applications/disk-timeline.desktop</pre></div>
       <div class="step"><header><span>4. Tray icon at login (GNOME needs the AppIndicator extension)</span><button type="button">Copy</button></header><pre>mkdir -p ~/.config/autostart
 sed "s|@HOME@|$HOME|" assets/disk-timeline-tray.desktop > ~/.config/autostart/disk-timeline-tray.desktop</pre></div>
-      <p class="dim" style="text-align:center;font-size:14px">At run time it calls gio, xdg-open, zenity, notify-send, du and df.</p>
+      <p class="needs">At run time it calls gio, xdg-open, zenity, notify-send, du and df.</p>
     </div>
   </div>
 </section>
 
-<section id="faq">
-  <div class="wrap">
-    <h2>Questions</h2>
-    <div class="faq">
-      <details><summary>Does it send anything over the network?</summary><p>No. The history is a SQLite file in ~/.local/share/disk-timeline.</p></details>
-      <details><summary>Will the daily scan slow my machine down?</summary><p>It runs at low CPU and disk priority. On Linux, memory is also capped at 1 GB.</p></details>
-      <details><summary>When do I see the first comparison?</summary><p>After two scans. Press “Scan now” twice, or wait for the daily scan.</p></details>
-      <details><summary>Which systems does it run on?</summary><p>macOS 15 or later, and Linux. There is no Windows version.</p></details>
-      <details><summary>Why does it ask for Full Disk Access on a Mac?</summary><p>macOS hides protected folders and the Trash from apps until you allow it. Without access, a scan misses those folders, so the daily scan waits until you turn it on.</p></details>
-      <details><summary>How long is history kept?</summary><p>Old scans are thinned: all of today, one a day for 30 days, then one a week.</p></details>
-    </div>
-  </div>
+<section class="split" id="questions">
+  <h2>Questions</h2>
+  <dl>
+    <div><dt>Does it send anything over the network?</dt><dd>No. The history is a SQLite file in ~/.local/share/disk-timeline.</dd></div>
+    <div><dt>Which systems does it run on?</dt><dd>macOS 15 or later, and Linux. There is no Windows version.</dd></div>
+    <div><dt>When do I see the first comparison?</dt><dd>After two scans. Press “Scan now” twice, or wait for the daily scan.</dd></div>
+    <div><dt>Will the daily scan slow my machine down?</dt><dd>It runs at low CPU and disk priority. On Linux, memory is also capped at 1 GB.</dd></div>
+    <div><dt>Why does it ask for Full Disk Access on a Mac?</dt><dd>macOS hides protected folders and the Trash from apps until you allow it. Without access, a scan misses those folders, so the daily scan waits until you turn it on.</dd></div>
+    <div><dt>How long is history kept?</dt><dd>Old scans are thinned: all of today, one a day for 30 days, then one a week.</dd></div>
+  </dl>
 </section>
-
-<div class="wrap end">
-  <h2>Find what’s eating<br><span>your disk.<svg class="ink under" viewBox="0 0 220 16" preserveAspectRatio="none" aria-hidden="true" style="color:var(--blue)"><path pathLength="1" d="M6 9 C 70 2 140 12 214 5"/></svg></span></h2>
-  <div class="cta"><a class="btn primary" href="#install">Install for Mac or Linux</a><a class="btn" href="https://github.com/2tsoftwareapp/disk-timeline">Star on GitHub</a></div>
-</div>
 </main>
 
-<footer><div class="wrap"><span>Disk Timeline · MIT license</span><span><a href="https://github.com/2tsoftwareapp/disk-timeline">Source</a> · <a href="https://github.com/2tsoftwareapp/disk-timeline/blob/main/PLAN.md">Roadmap</a></span></div></footer>
+<footer>
+  <a style="--c:var(--violet)" href="https://github.com/2tsoftwareapp/disk-timeline">Source code on GitHub</a>
+  <a style="--c:var(--green)" href="https://github.com/2tsoftwareapp/disk-timeline/blob/main/PLAN.md">Roadmap</a>
+  <p style="--c:var(--brick)">MIT license</p>
+</footer>
 
 <script>
-const tabs = [...document.querySelectorAll('[role=tab]')], stage = document.getElementById('stage');
-for (const tab of tabs) tab.addEventListener('click', () => {
-  for (const other of tabs) other.setAttribute('aria-selected', other === tab);
-  stage.src = 'assets/screenshots/' + tab.dataset.img + '.png';
-  stage.alt = tab.querySelector('strong').textContent + ' view';
-  document.getElementById('note').textContent = tab.dataset.note;
+// A made-up 500 GB disk, in GB per scan. Tiles keep their place, so growth reads as movement.
+const disk = 500, days = ['1 Dec', '8 Dec', '15 Dec', '22 Dec', '29 Dec'];
+const columns = [
+  [['Videos', 'violet', [52, 53, 74, 76, 104]]],
+  [['projects', 'green', [40, 43, 46, 50, 54]], ['.cache', 'teal', [16, 22, 26, 36, 42]]],
+  [['Downloads', 'plum', [28, 30, 33, 38, 42]], ['Pictures', 'brick', [36, 36, 37, 37, 36]], ['Music', 'blue', [22, 22, 22, 14, 14]]],
+];
+const folders = columns.flat(), map = document.getElementById('map'), narrow = matchMedia('(max-width:900px)');
+const sum = (list, at) => list.reduce((total, [, , gb]) => total + gb[at], 0);
+const last = days.length - 1;
+const tiles = new Map(folders.map((folder) => {
+  const tile = document.createElement('div');
+  tile.className = 'tile';
+  tile.innerHTML = '<div><strong></strong><span></span><span></span></div>';
+  tile.style.setProperty('--c', `var(--${folder[1]})`);
+  tile.querySelector('strong').textContent = folder[0];
+  map.append(tile);
+  return [folder, tile];
+}));
+let shown = last;
+function draw(at) {
+  shown = at;
+  const used = sum(folders, at), share = used / disk;
+  // Beside the text the folders push in from the right; on a phone they rise from the bottom.
+  const area = narrow.matches ? { x: 0, y: 1 - used / sum(folders, last), w: 1 } : { x: 1 - share, y: 0, w: share };
+  let x = area.x;
+  for (const column of columns) {
+    const total = sum(column, at), width = area.w * total / used;
+    let y = area.y;
+    for (const folder of column) {
+      const gb = folder[2], height = (1 - area.y) * gb[at] / total, tile = tiles.get(folder), change = gb[at] - gb[0];
+      Object.assign(tile.style, { left: x * 100 + '%', top: y * 100 + '%', width: width * 100 + '%', height: height * 100 + '%' });
+      const [size, delta] = tile.querySelectorAll('span');
+      size.textContent = gb[at] + ' GB';
+      delta.textContent = change ? (change > 0 ? '▲ +' : '▼ −') + Math.abs(change) + ' GB' : '';
+      y += height;
+    }
+    x += width;
+  }
+  bars.forEach((bar, i) => bar.setAttribute('aria-pressed', i === at));
+  const top = folders.reduce((a, b) => (b[2][at] - b[2][0] > a[2][at] - a[2][0] ? b : a));
+  document.getElementById('read').textContent = at
+    ? `Since ${days[0]}, this example disk gained ${used - sum(folders, 0)} GB. ${top[0]} grew most, by ${top[2][at] - top[2][0]} GB.`
+    : `The first scan of this example disk found ${used} GB. Pick a later one to see what changed.`;
+}
+const bars = days.map((day, at) => {
+  const bar = document.createElement('button'), fill = document.createElement('i');
+  bar.type = 'button';
+  fill.style.height = Math.round(sum(folders, at) / sum(folders, last) * 64) + 'px';
+  bar.append(fill, day);
+  bar.addEventListener('click', () => { clearTimeout(playing); draw(at); });
+  document.getElementById('scans').append(bar);
+  return bar;
 });
+let playing;
+narrow.addEventListener('change', () => draw(shown));
+if (matchMedia('(prefers-reduced-motion:reduce)').matches) draw(last);
+else {
+  // Plays the month once, then waits for the visitor.
+  const step = (at) => { draw(at); if (at < last) playing = setTimeout(step, 900, at + 1); };
+  step(0);
+}
+
 const systems = [...document.querySelectorAll('.os button')];
 const showSystem = (os) => {
   for (const button of systems) {
