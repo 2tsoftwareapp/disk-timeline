@@ -27,9 +27,9 @@ fn days(scans: &[Scan]) -> HashMap<&str, Day> {
     let mut before: Option<u64> = None;
     for (i, scan) in scans.iter().enumerate() {
         if i > 0 && scans[i - 1].day != scan.day {
-            before = Some(scans[i - 1].total);
+            before = Some(scans[i - 1].level);
         }
-        days.insert(&scan.day, Day { total: scan.total, delta: before.map(|b| scan.total as i64 - b as i64) });
+        days.insert(&scan.day, Day { total: scan.total, delta: before.map(|b| scan.level as i64 - b as i64) });
     }
     days
 }
@@ -137,10 +137,10 @@ fn readout(s: &State, picker: &Picker) -> El {
     match s.drafted() {
         Some((old, new)) => {
             let (old, new) = (&s.scans[old], &s.scans[new]);
-            let delta = new.total as i64 - old.total as i64;
+            let delta = new.level as i64 - old.level as i64;
             box_.child(text(span(old, new)).font(type_::TITLE).color(t.text))
                 .child(text(signed(delta)).font(heading(28.0)).color(delta_color(delta)))
-                .child(note(&if picking { "Press the last day".into() } else { format!("{} → {}", size(old.total), size(new.total)) }))
+                .child(note(&if picking { "Press the last day".into() } else { format!("{} → {}", size(old.level), size(new.level)) }))
         }
         None if picking => box_.child(text(format!("From {}", calendar::short(&picker.from))).font(type_::TITLE).color(t.text))
             .child(note("Now press the last day.")),
@@ -151,7 +151,7 @@ fn readout(s: &State, picker: &Picker) -> El {
 /// A range that takes one press, with what it comes to.
 fn quick(s: &State, key: &str, label: &str, (old, new): (usize, usize), action: impl Fn(&mut State) + 'static) -> El {
     let t = theme();
-    let delta = s.scans[new].total as i64 - s.scans[old].total as i64;
+    let delta = s.scans[new].level as i64 - s.scans[old].level as i64;
     let on = (s.old, s.new) == (old, new);
     pressable(row().key(key.to_string()).role("button").label(label.to_string()))
         .w_full().h(30.0).px(10.0).justify_between().center_y().radius(radius::SM)
@@ -214,7 +214,7 @@ mod tests {
 
     fn scan(day: &str, time: &str, total: u64) -> Scan {
         let taken = day.get(8..10).unwrap().parse::<i64>().unwrap() * 86400;
-        Scan { id: 0, taken, when: format!("{} {time}", day), day: day.into(), total, avail: None }
+        Scan { id: 0, taken, when: format!("{} {time}", day), day: day.into(), total, level: total, avail: None, detailed: false }
     }
 
     #[test]

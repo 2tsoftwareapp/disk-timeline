@@ -1,5 +1,8 @@
 //! What the window knows and how input changes it.
 
+pub(crate) mod files;
+pub(crate) mod overview;
+
 use rune::{Waker, Tx};
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -13,6 +16,10 @@ use std::time::Instant;
 use crate::actions;
 use crate::calendar;
 use crate::db;
+use crate::rules;
+use crate::settings::Settings;
+use crate::state::files::Files;
+use crate::state::overview::{Group, Notice, Overview, Point, Watched};
 use crate::theme::{GEIST, HAND, size};
 use crate::ui::chooser::Chooser;
 use crate::ui::menu::Menu;
@@ -26,6 +33,18 @@ pub(crate) struct Item {
     pub(crate) rebuildable: bool,
 }
 
+/// The three things the window can be about.
+#[derive(Default, Clone, Copy, PartialEq)]
+pub(crate) enum Page {
+    /// What changed between two scans.
+    #[default]
+    Changes,
+    /// Single files and kinds of file.
+    Files,
+    /// Every watched folder at once.
+    Overview,
+}
+
 #[derive(Default, Clone, Copy, PartialEq)]
 pub(crate) enum View {
     #[default]
@@ -33,6 +52,8 @@ pub(crate) enum View {
     Map,
     /// Where the growth sits, across all levels.
     Hot,
+    /// The size of the folder on screen over time.
+    History,
 }
 
 #[derive(Default, Clone, Copy, PartialEq)]
@@ -45,7 +66,7 @@ pub(crate) enum Filter {
 }
 
 impl Filter {
-    fn keeps(self, delta: i64) -> bool {
+    pub(crate) fn keeps(self, delta: i64) -> bool {
         match self {
             Filter::All => true,
             Filter::Changed => delta != 0,
@@ -93,7 +114,26 @@ pub(crate) struct State {
     /// Indices into `scans`.
     pub(crate) old: usize,
     pub(crate) new: usize,
+    /// The totals of the two scans, counting only what both measured, and whether that left something out.
+    pub(crate) totals: (u64, u64, bool),
+    pub(crate) page: Page,
     pub(crate) view: View,
+    /// The list shows the files directly in the folder instead of what is in it.
+    pub(crate) loose: bool,
+    /// "Biggest growth" lists files instead of folders.
+    pub(crate) hot_files: bool,
+    pub(crate) files: Files,
+    pub(crate) group: Group,
+    pub(crate) history: Vec<Point>,
+    pub(crate) watched: Vec<Watched>,
+    pub(crate) surveying: Option<Receiver<Overview>>,
+    pub(crate) settings: Settings,
+    pub(crate) settings_open: bool,
+    /// Folders that scans leave out.
+    pub(crate) ignored: Vec<PathBuf>,
+    pub(crate) export_open: bool,
+    pub(crate) exporting: Option<Receiver<Result<PathBuf, String>>>,
+    pub(crate) notice: Option<Notice>,
     /// The directory whose trash button was pressed once.
     pub(crate) confirm: Option<i64>,
     /// Moved to the trash since the scans on screen were taken.
@@ -162,6 +202,14 @@ impl State {
             Ok(roots) => s.roots = roots,
             Err(e) => s.error = Some(format!("roots: {e}")),
         }
+        match rules::ignored(&s.db_path) {
+            Ok(ignored) => s.ignored = ignored,
+            Err(e) => s.error = Some(format!("ignore: {e}")),
+        }
+        match Settings::load(&s.db_path) {
+            Ok(settings) => s.settings = settings,
+            Err(e) => s.error = Some(e),
+        }
         s
     }
 
@@ -189,7 +237,7 @@ impl State {
 
     /// Takes in whatever background work finished. True when the page has to be drawn again.
     pub(crate) fn poll(&mut self, tx: &mut Tx) -> bool {
-        let mut changed = false;
+        let mut changed = self.poll_overview();
         if !self.fonted {
             self.fonted = true;
             tx.add_font(GEIST);
@@ -283,6 +331,9 @@ impl State {
     pub(crate) fn switch_root(&mut self, root: PathBuf) {
         self.root = root;
         self.show_trash = false;
+        self.loose = false;
+        // What a search found belongs to the folder it ran in.
+        self.files = Files { tab: self.files.tab, age: self.files.age, ..Files::default() };
         self.trail.clear();
         self.picker = None;
         self.error = None;
@@ -342,10 +393,11 @@ impl State {
 
     pub(crate) fn set_view(&mut self, view: View) {
         self.view = view;
+        self.loose = false;
         self.refresh();
     }
 
-    fn measure_trash(&mut self) {
+    pub(crate) fn measure_trash(&mut self) {
         self.blocked = actions::disk_access_blocked(&self.home);
         if self.blocked {
             self.trash.clear();
@@ -405,7 +457,7 @@ impl State {
         // A disk that cannot be measured only loses its bar.
         self.space = actions::disk_space(&self.root).ok();
         let root = self.root.to_string_lossy().into_owned();
-        let found = db::open(&self.db_path).and_then(|db| Ok((db::scans(&db, &root)?, db::root_dir(&db, &root)?)));
+        let found = db::open(&self.db_path).and_then(|db| Ok((db::levelled(&db, &root)?, db::root_dir(&db, &root)?)));
         match found {
             Ok((scans, top)) => {
                 self.scans = scans;
@@ -428,6 +480,10 @@ impl State {
         self.confirm = None;
         self.confirm_empty = None;
         self.largest = 0;
+        self.refresh_files();
+        if self.page == Page::Overview {
+            self.read_overview();
+        }
         let (Some(&(dir, _)), true) = (self.trail.last(), self.scans.len() > 1) else { return };
         let (old, new) = (self.scans[self.old].id, self.scans[self.new].id);
         if self.played != Some((old, new)) && self.waker.is_some() {
@@ -436,7 +492,6 @@ impl State {
         }
         let root = self.root.to_string_lossy().into_owned();
         let hot = self.view == View::Hot;
-        let grew = self.scans[self.new].total as i64 - self.scans[self.old].total as i64;
         let cached = self.hot.as_ref().filter(|h| hot && h.0 == (old, new)).map(|h| h.1.clone());
         let missing = hot && cached.is_none();
         let found = db::open(&self.db_path).and_then(|db| {
@@ -445,8 +500,9 @@ impl State {
             if [old, new].iter().any(|id| kept.iter().all(|s| s.id != *id)) {
                 return Ok(None);
             }
+            let totals = db::totals(&db, old, new)?;
             if hot {
-                return Ok(Some(cached.unwrap_or_default()));
+                return Ok(Some((totals, cached.unwrap_or_default())));
             }
             let row = |change: db::Change| Item {
                 key: change.dir.map_or("files".into(), |d| d.to_string()),
@@ -454,12 +510,16 @@ impl State {
                 chain: Vec::new(),
                 rebuildable: false,
             };
-            Ok(Some(db::changes(&db, dir, old, new)?.into_iter().map(row).collect::<Vec<_>>()))
+            Ok(Some((totals, db::changes(&db, dir, old, new)?.into_iter().map(row).collect::<Vec<_>>())))
         });
         match found {
             Ok(None) => self.reload(),
-            Ok(Some(items)) => {
+            Ok(Some((totals, items))) => {
                 self.items = items;
+                self.totals = totals;
+                if self.view == View::History {
+                    self.read_history();
+                }
                 // The treemap reads the same rows and shows sizes, so only the list is filtered.
                 if self.view == View::List {
                     let filter = self.filter;
@@ -475,7 +535,7 @@ impl State {
                 }
                 self.largest = self.items.iter().map(|i| i.change.delta().unsigned_abs()).max().unwrap_or(0);
                 if missing {
-                    self.compute_hot((old, new), grew);
+                    self.compute_hot((old, new), totals.1 as i64 - totals.0 as i64);
                 }
             }
             Err(e) => self.error = Some(e.to_string()),
@@ -593,7 +653,11 @@ impl State {
 
     pub(crate) fn open_dir(&mut self, i: usize) {
         let Some(item) = self.items.get(i) else { return };
-        let Some(id) = item.change.dir else { return };
+        let Some(id) = item.change.dir else {
+            // From the map too: the files are a list.
+            (self.loose, self.view) = (true, View::List);
+            return self.refresh();
+        };
         if self.view == View::Hot {
             self.trail.truncate(1);
             self.trail.extend(item.chain.iter().cloned());
@@ -601,6 +665,19 @@ impl State {
         } else {
             self.trail.push((id, item.change.name.clone()));
         }
+        self.refresh();
+    }
+
+    /// Shows how a folder's size went over time.
+    pub(crate) fn open_history(&mut self, i: usize) {
+        self.open_dir(i);
+        self.set_view(View::History);
+    }
+
+    /// Goes up to the folder at `depth` of the trail.
+    pub(crate) fn go_up(&mut self, depth: usize) {
+        self.trail.truncate(depth + 1);
+        self.loose = false;
         self.refresh();
     }
 

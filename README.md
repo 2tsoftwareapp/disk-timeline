@@ -27,12 +27,17 @@ The banner is an illustration. The screenshots show the app on a made-up home fo
 | 📅 **Compare** | Pick two days on a calendar that marks when the disk grew or shrank, or press a bar on the timeline; point at a bar to see its date, total and change |
 | 🔢 **At a glance** | How much the folder grew or shrank, the folder that moved most, and how full the disk is |
 | 📈 **Biggest growth** | Where the new bytes sit, across all levels, without counting them twice |
+| 📄 **Single files** | Which files are new, gone, larger or smaller between two scans, for files of 1 MB or more; the rest is one row, so everything adds up |
+| 📉 **History** | The size of any folder over time, by day, week or month |
+| 🗄️ **Files** | The largest files, those not modified for 3, 6 or 12 months, the space each file type takes, and files with the same content |
+| 🧭 **Overview** | Every watched folder on one page, and folders that grew far more than they usually do, after 14 days of scans |
+| 💾 **Export** | Save a comparison as an HTML report, CSV or JSON |
 | 🟦 **Treemap** | Folders sized by what they hold now, marked ▲ or ▼ when they changed |
 | 📂 **Several folders** | Home plus any folder you add |
 | 🧹 **Cleanup** | Move a folder to the trash, list the trash, empty it |
-| 🖱️ **Right-click menu** | On any folder in the list or treemap: look inside, open, show in its folder, copy the path, move to the trash |
+| 🖱️ **Right-click menu** | On any folder in the list or treemap: look inside, show its history, open, show in its folder, copy the path, leave out of scans, move to the trash. Files have one too |
 | ♻️ **Hints** | Marks caches and build folders that can be made again |
-| 🔔 **Alerts** | Desktop notification on 5 GB growth in about a day, under 10% free, or full within 7 days; each at most once a day |
+| 🔔 **Alerts** | Desktop notification on 5 GB growth in about a day, under 10% free, or full within 7 days; each at most once a day. The three limits can be changed in the settings |
 | 📌 **Tray or menu bar icon** | Free space, last scan, open the window, scan now |
 | 🔮 **Forecast** | Estimated days until the disk is full, after 7 days of scans |
 
@@ -43,7 +48,7 @@ flowchart LR
     T["systemd timer<br/>daily"] --> S["disk-timeline scan"]
     B["Scan now button"] --> S
     S --> D[("SQLite history")]
-    D --> U["List · Treemap · Biggest growth"]
+    D --> U["Changes · Files · Overview"]
     S -.-> N["Desktop notification"]
 ```
 
@@ -118,10 +123,12 @@ The daily scan runs at idle CPU and disk priority.
 
 | Path | What is in it |
 |---|---|
-| `src/state.rs` | What the window knows and how input changes it |
-| `src/ui/` | The page: header, headline number, calendar, list, treemap, trash |
+| `src/state.rs`, `src/state/` | What the window knows and how input changes it |
+| `src/ui/` | The pages: changes, files, overview, settings, trash |
 | `src/theme.rs`, `src/widgets.rs` | Colours, fonts, pen strokes and shared controls |
 | `src/scan.rs`, `src/db.rs` | Walking the disk and keeping history |
+| `src/files.rs`, `src/insights.rs`, `src/duplicates.rs` | Comparing files and types, unusual growth, equal files |
+| `src/rules.rs`, `src/settings.rs`, `src/export.rs` | Ignored folders, alert limits, saved reports |
 | `src/actions.rs`, `src/desktop/` | The desktop tools the app calls, per platform |
 | `src/alerts.rs`, `src/tray.rs`, `src/menu_bar.rs` | Scheduled scan, notifications, and the panel icon on Linux and macOS |
 
@@ -132,13 +139,14 @@ disk-timeline            # open the window
 disk-timeline scan       # scan every watched folder
 disk-timeline scan DIR   # scan one folder
 disk-timeline tray       # stay in the panel
+disk-timeline export --format csv [DIR]   # latest two scans as csv, json or html
 ```
 
 The first comparison needs two scans.
 
 ## Data
 
-History is kept in `~/.local/share/disk-timeline/db.sqlite` (override with `DISK_TIMELINE_DB`). Nothing is sent over the network.
+History is kept in `~/.local/share/disk-timeline/db.sqlite` (override with `DISK_TIMELINE_DB`). Nothing is sent over the network. Beside it are `roots` (watched folders), `ignore` (folders left out of scans) and `settings` (alert limits).
 
 - Today: every scan.
 - Last 30 days: the last scan of each day.

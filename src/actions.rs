@@ -1,5 +1,6 @@
 //! The desktop tools the app hands work to.
 
+use crate::settings::Settings;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -19,26 +20,26 @@ pub fn subfolders(dir: &Path) -> Result<Vec<String>, String> {
     Ok(names)
 }
 
-pub fn nearly_full(free: u64, size: u64) -> bool {
-    free.saturating_mul(10) < size
-}
-
 /// Sends a notification unless one with the same `key` went out in the last 20 hours, the window
 /// `db::day_before` compares over. The stamp sits next to the database, so the tray and the scheduled scan share it.
 pub fn notify_daily(db_path: &Path, key: &str, title: &str, body: &str) -> Result<(), String> {
+    once_a_day(db_path, key, || notify(title, body))
+}
+
+pub fn once_a_day(db_path: &Path, key: &str, send: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
     let stamp = db_path.with_file_name(format!("alert-{key}"));
     let age = std::fs::metadata(&stamp).and_then(|m| m.modified()).ok().and_then(|at| at.elapsed().ok());
     if age.is_some_and(|age| age < Duration::from_secs(20 * 3600)) {
         return Ok(());
     }
-    notify(title, body)?;
+    send()?;
     std::fs::write(&stamp, "").map_err(|e| format!("{}: {e}", stamp.display()))
 }
 
-/// Sends a desktop notification when the filesystem holding `path` has under 10% free.
-pub fn warn_if_nearly_full(db_path: &Path, path: &Path) -> Result<(), String> {
+/// Sends a desktop notification when the filesystem holding `path` has less free than the settings ask for.
+pub fn warn_if_nearly_full(db_path: &Path, path: &Path, settings: &Settings) -> Result<(), String> {
     let (free, size) = disk_space(path)?;
-    if nearly_full(free, size) {
+    if settings.nearly_full(free, size) {
         let device = std::fs::metadata(path).map_err(|e| format!("{}: {e}", path.display()))?.dev();
         let body = format!("{}: {} GB free. Open Disk Timeline to see which folders are growing.", path.display(), free >> 30);
         notify_daily(db_path, &format!("full-{device}"), "Disk almost full", &body)?;
@@ -60,13 +61,4 @@ pub fn rebuildable(path: &Path) -> bool {
         path.file_name().is_some_and(|n| n == name) && path.with_file_name(manifest).is_file()
     };
     path.join("CACHEDIR.TAG").is_file() || beside("node_modules", "package.json") || beside("target", "Cargo.toml")
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn warns_under_a_tenth_free() {
-        assert!(super::nearly_full(9, 100));
-        assert!(!super::nearly_full(10, 100));
-    }
 }

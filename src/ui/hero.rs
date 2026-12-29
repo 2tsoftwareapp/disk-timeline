@@ -9,10 +9,10 @@ use crate::ui::range::{length, span};
 use crate::icons;
 use crate::state::{Item, State, View};
 use crate::theme::{ARROW, UNDERLINE, accent, delta_color, hand, heading, heat, raised, shrank, signed, size, theme};
-use crate::widgets::{centred, pressable, sketch};
+use crate::widgets::{centred, pressable, sketch, squeezed};
 
 /// Shows the range being compared; pressing it opens the calendar.
-fn range_button(s: &State) -> El {
+pub(crate) fn range_button(s: &State) -> El {
     let t = theme();
     let (old, new) = (&s.scans[s.old], &s.scans[s.new]);
     let open = s.picker.is_some();
@@ -45,15 +45,15 @@ fn margin_note(s: &State, total: i64) -> El {
     let (words, color) = if total > 0 { ("mostly in", heat(0)) } else { ("mostly from", shrank()) };
     row().key("note").gap(4.0).center_y()
         .child(sketch(&ARROW, 50.0, 32.0, t.text_secondary, pen(s)))
-        .child(col().w(160.0)
+        .child(col().w(160.0).help(top.change.name.clone())
             .child(text(words).font(hand(17.0)).color(t.text_secondary))
-            .child(text(top.change.name.clone()).font(hand(20.0)).color(color).truncate()))
+            .child(squeezed(top.change.name.clone(), 6).font(hand(20.0)).color(color)))
 }
 
 /// The one thing to read first: how much the folder grew, between which scans.
 pub(crate) fn summary(s: &State) -> El {
     let t = theme();
-    let (old, new) = (s.scans[s.old].total, s.scans[s.new].total);
+    let (old, new, left_out) = s.totals;
     let total = new as i64 - old as i64;
     let verb = match total.signum() {
         1 => "Grew",
@@ -83,11 +83,15 @@ pub(crate) fn summary(s: &State) -> El {
         let note = format!("Less than {days} days of data, comparing from the oldest scan.");
         hero = hero.child(centred(text(note).font(type_::LABEL).color(t.text_secondary)));
     }
+    if left_out {
+        let note = "A folder that only one of these scans measured is left out of both.";
+        hero = hero.child(centred(text(note).font(type_::LABEL).color(t.text_secondary)));
+    }
     hero.child(timeline(s))
 }
 
 /// "29 Dec, 20:07".
-fn moment(scan: &db::Scan) -> String {
+pub(crate) fn moment(scan: &db::Scan) -> String {
     format!("{}, {}", calendar::short(&scan.day), scan.time())
 }
 
@@ -95,7 +99,7 @@ fn moment(scan: &db::Scan) -> String {
 pub(crate) fn about(s: &State, i: usize) -> String {
     let scan = &s.scans[i];
     let change = match i.checked_sub(1).map(|before| &s.scans[before]) {
-        Some(before) => format!("{} since {}", signed(scan.total as i64 - before.total as i64), moment(before)),
+        Some(before) => format!("{} since {}", signed(scan.level as i64 - before.level as i64), moment(before)),
         None => "first scan".into(),
     };
     format!("{} · {} · {change}", moment(scan), size(scan.total))
@@ -109,14 +113,14 @@ fn timeline(s: &State) -> El {
     // As many as fit across the smallest window, with a date at each end.
     let first = s.scans.len().saturating_sub(50);
     let shown = &s.scans[first..];
-    let low = shown.iter().map(|x| x.total).min().unwrap_or(0);
-    let high = shown.iter().map(|x| x.total).max().unwrap_or(0);
+    let low = shown.iter().map(|x| x.level).min().unwrap_or(0);
+    let high = shown.iter().map(|x| x.level).max().unwrap_or(0);
     let mut bars = row().gap(4.0);
     // Wide while there are few scans, so a new history does not look like a speck.
     let w = (600.0 / shown.len().max(1) as f32 - 4.0).clamp(8.0, 32.0);
     for (i, scan) in shown.iter().enumerate().map(|(i, scan)| (i + first, scan)) {
         // Measured from the lowest, or a few GB on top of a hundred would not show.
-        let share = if high > low { (scan.total - low) as f32 / (high - low) as f32 } else { 0.5 };
+        let share = if high > low { (scan.level - low) as f32 / (high - low) as f32 } else { 0.5 };
         let h = 8.0 + (BAR_H - 8.0) * share;
         // The older end is pale and the newer one blue, so the two ends can be told apart.
         let fill = if i == s.new {

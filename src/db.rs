@@ -1,8 +1,9 @@
 //! Scan history in SQLite, and the per-level comparison of two scans.
 
-use crate::scan::{self, Dir};
+use crate::rules::{self, LeftOut};
+use crate::scan::{self, Tree};
 use rusqlite::{Connection, OptionalExtension, Result, params};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -15,8 +16,12 @@ pub struct Scan {
     /// Local date as `YYYY-MM-DD`.
     pub day: String,
     pub total: u64,
+    /// The total without the folders that not every scan of the list measured, to compare scans by.
+    pub level: u64,
     /// Free bytes on the disk at scan time. None for scans made before it was recorded.
     pub avail: Option<u64>,
+    /// The scan recorded large files and file types. Older ones did not.
+    pub detailed: bool,
 }
 
 impl Scan {
@@ -85,16 +90,23 @@ pub fn open(path: &Path) -> std::result::Result<Connection, Box<dyn std::error::
          CREATE TABLE IF NOT EXISTS scans(id INTEGER PRIMARY KEY, taken INTEGER NOT NULL, root TEXT NOT NULL, total INTEGER NOT NULL);
          CREATE TABLE IF NOT EXISTS dirs(id INTEGER PRIMARY KEY, parent INTEGER NOT NULL, name TEXT NOT NULL, UNIQUE(parent, name));
          CREATE TABLE IF NOT EXISTS sizes(scan INTEGER NOT NULL, dir INTEGER NOT NULL, own INTEGER NOT NULL, total INTEGER NOT NULL,
-             partial INTEGER NOT NULL, PRIMARY KEY(scan, dir)) WITHOUT ROWID;",
+             partial INTEGER NOT NULL, PRIMARY KEY(scan, dir)) WITHOUT ROWID;
+         CREATE TABLE IF NOT EXISTS files(scan INTEGER NOT NULL, dir INTEGER NOT NULL, name TEXT NOT NULL, bytes INTEGER NOT NULL,
+             mtime INTEGER NOT NULL, PRIMARY KEY(scan, dir, name)) WITHOUT ROWID;
+         CREATE TABLE IF NOT EXISTS types(scan INTEGER NOT NULL, ext TEXT NOT NULL, bytes INTEGER NOT NULL, count INTEGER NOT NULL,
+             PRIMARY KEY(scan, ext)) WITHOUT ROWID;",
     )?;
-    // Free space on the disk at scan time. Databases made before it was recorded lack the column.
-    if db.prepare("SELECT avail FROM scans LIMIT 0").is_err() {
-        db.execute_batch("ALTER TABLE scans ADD COLUMN avail INTEGER")?;
+    // Databases made before these were recorded lack the columns, and their scans keep NULL there:
+    // free space at scan time, the size from which files are listed, and the folders left out.
+    for (name, kind) in [("avail", "INTEGER"), ("file_floor", "INTEGER"), ("ignored", "TEXT")] {
+        if db.prepare(&format!("SELECT {name} FROM scans LIMIT 0")).is_err() {
+            db.execute_batch(&format!("ALTER TABLE scans ADD COLUMN {name} {kind}"))?;
+        }
     }
     Ok(db)
 }
 
-/// Scans `root` and stores the result. The database's own directory is left out.
+/// Scans `root` and stores the result. The ignored folders and the database's own directory are left out.
 pub fn record(
     db_path: &Path,
     root: &Path,
@@ -103,9 +115,11 @@ pub fn record(
     let root = root.canonicalize()?;
     let mut db = open(db_path)?;
     let data_dir = db_path.canonicalize()?.parent().map(Path::to_path_buf).unwrap_or_default();
-    let dirs = scan::scan(&root, &data_dir, progress)?;
+    let ignored = rules::inside(&root, &rules::ignored(db_path).map_err(|e| format!("ignore: {e}"))?);
+    let exclude: HashSet<PathBuf> = ignored.iter().cloned().chain([data_dir]).collect();
+    let tree = scan::scan(&root, &exclude, progress)?;
     let taken = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs() as i64;
-    let scan = save(&mut db, &dirs, taken)?;
+    let scan = save(&mut db, &tree, taken, &ignored)?;
     // Only the forecast needs it, so a scan is not lost over it.
     if let Ok((free, _)) = crate::actions::disk_space(&root) {
         db.execute("UPDATE scans SET avail = ?1 WHERE id = ?2", params![free as i64, scan])?;
@@ -114,11 +128,13 @@ pub fn record(
 }
 
 /// One transaction: an interrupted scan leaves nothing to compare against.
-fn save(db: &mut Connection, dirs: &[Dir], taken: i64) -> Result<i64> {
+pub(crate) fn save(db: &mut Connection, tree: &Tree, taken: i64, ignored: &[PathBuf]) -> Result<i64> {
+    let dirs = &tree.dirs;
+    let rules: Vec<_> = ignored.iter().map(|p| p.to_string_lossy()).collect();
     let tx = db.transaction()?;
     tx.execute(
-        "INSERT INTO scans(taken, root, total) VALUES (?3, ?1, ?2)",
-        params![dirs[0].name, dirs[0].total as i64, taken],
+        "INSERT INTO scans(taken, root, total, file_floor, ignored) VALUES (?3, ?1, ?2, ?4, ?5)",
+        params![dirs[0].name, dirs[0].total as i64, taken, scan::FILE_FLOOR as i64, rules.join("\n")],
     )?;
     let scan = tx.last_insert_rowid();
     {
@@ -133,6 +149,18 @@ fn save(db: &mut Connection, dirs: &[Dir], taken: i64) -> Result<i64> {
             ids.push(id);
             size.execute(params![scan, id, d.own as i64, d.total as i64, d.partial])?;
         }
+        // Names that differ only in invalid UTF-8 share one row.
+        let mut file = tx.prepare(
+            "INSERT INTO files VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT DO UPDATE SET bytes = bytes + excluded.bytes, mtime = max(mtime, excluded.mtime)",
+        )?;
+        for f in &tree.files {
+            file.execute(params![scan, ids[f.dir], f.name, f.bytes as i64, f.mtime])?;
+        }
+        let mut kind = tx.prepare("INSERT INTO types VALUES (?1, ?2, ?3, ?4)")?;
+        for (ext, bytes, count) in crate::files::top_types(&tree.types) {
+            kind.execute(params![scan, ext, bytes as i64, count as i64])?;
+        }
     }
     prune(&tx, &dirs[0].name, taken)?;
     tx.commit()?;
@@ -140,7 +168,7 @@ fn save(db: &mut Connection, dirs: &[Dir], taken: i64) -> Result<i64> {
 }
 
 /// Below this a directory is folded into its parent once its scan is a month old.
-const SMALL: i64 = 1 << 20;
+pub const SMALL: i64 = 1 << 20;
 
 /// Keeps every scan of the current day, the last one of each day for 30 days, then the last one of each week.
 fn prune(db: &Connection, root: &str, now: i64) -> Result<()> {
@@ -176,7 +204,9 @@ fn prune(db: &Connection, root: &str, now: i64) -> Result<()> {
     )?;
     if removed + stripped > 0 {
         // SQLite reuses the freed pages, so the file stops growing without a VACUUM.
-        db.execute("DELETE FROM sizes WHERE scan NOT IN (SELECT id FROM scans)", [])?;
+        for table in ["sizes", "files", "types"] {
+            db.execute(&format!("DELETE FROM {table} WHERE scan NOT IN (SELECT id FROM scans)"), [])?;
+        }
         db.execute("DELETE FROM dirs WHERE id NOT IN (SELECT dir FROM sizes)", [])?;
     }
     Ok(())
@@ -184,13 +214,58 @@ fn prune(db: &Connection, root: &str, now: i64) -> Result<()> {
 
 /// Oldest first, only the scans of `root`.
 pub fn scans(db: &Connection, root: &str) -> Result<Vec<Scan>> {
-    db.prepare("SELECT id, strftime('%d/%m %H:%M', taken, 'unixepoch', 'localtime'), total, taken, strftime('%Y-%m-%d', taken, 'unixepoch', 'localtime'), avail FROM scans WHERE root = ?1 ORDER BY id")?
-        .query_map([root], |r| Ok(Scan { id: r.get(0)?, when: r.get(1)?, total: r.get::<_, i64>(2)? as u64, taken: r.get(3)?, day: r.get(4)?, avail: r.get::<_, Option<i64>>(5)?.map(|a| a as u64) }))?
+    db.prepare("SELECT id, strftime('%d/%m %H:%M', taken, 'unixepoch', 'localtime'), total, taken, strftime('%Y-%m-%d', taken, 'unixepoch', 'localtime'), avail, file_floor IS NOT NULL FROM scans WHERE root = ?1 ORDER BY id")?
+        .query_map([root], |r| Ok(Scan { id: r.get(0)?, when: r.get(1)?, total: r.get::<_, i64>(2)? as u64, level: r.get::<_, i64>(2)? as u64, taken: r.get(3)?, day: r.get(4)?, avail: r.get::<_, Option<i64>>(5)?.map(|a| a as u64), detailed: r.get(6)? }))?
         .collect()
+}
+
+/// The scans of `root` with their levels worked out.
+pub fn levelled(db: &Connection, root: &str) -> Result<Vec<Scan>> {
+    let mut scans = scans(db, root)?;
+    let ruled: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM scans WHERE root = ?1 AND ignored != '')", [root], |r| r.get(0))?;
+    if let (true, Some(top)) = (ruled, root_dir(db, root)?) {
+        let levels = rules::history(db, top, &scans)?;
+        for (scan, level) in scans.iter_mut().zip(levels) {
+            scan.level = level.unwrap_or(scan.total);
+        }
+    }
+    Ok(scans)
 }
 
 pub fn root_dir(db: &Connection, root: &str) -> Result<Option<i64>> {
     db.query_row("SELECT id FROM dirs WHERE parent = 0 AND name = ?1", [root], |r| r.get(0)).optional()
+}
+
+/// The totals of two scans, counting only what both of them measured, and whether that left something out.
+pub fn totals(db: &Connection, old: i64, new: i64) -> Result<(u64, u64, bool)> {
+    let of = |id: i64| db.query_row("SELECT total, IFNULL((SELECT id FROM dirs WHERE parent = 0 AND name = root), 0) FROM scans WHERE id = ?1", [id], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)));
+    let ((a, top), (b, _)) = (of(old)?, of(new)?);
+    let left = LeftOut::between(db, old, new)?;
+    let (a, b) = left.trim(top, a, b);
+    Ok((a as u64, b as u64, !left.is_empty()))
+}
+
+/// True when the scan is a month older than the latest one of its folder, so its small folders are
+/// kept inside their parent's own files (see `prune`).
+pub fn folded(db: &Connection, scan: i64) -> Result<bool> {
+    db.query_row("SELECT taken < (SELECT max(taken) FROM scans WHERE root = o.root) - 30 * 86400 FROM scans o WHERE id = ?1", [scan], |r| r.get(0))
+}
+
+pub fn own(db: &Connection, scan: i64, dir: i64) -> Result<u64> {
+    let own: Option<i64> =
+        db.query_row("SELECT own FROM sizes WHERE scan = ?1 AND dir = ?2", [scan, dir], |r| r.get(0)).optional()?;
+    Ok(own.unwrap_or(0) as u64)
+}
+
+/// Bytes of the folders right below `dir` that a folded scan would not list.
+pub fn small_folders(db: &Connection, dir: i64, old: i64, new: i64) -> Result<u64> {
+    db.query_row(
+        "SELECT IFNULL(sum(b.total), 0) FROM dirs d CROSS JOIN sizes b ON b.scan = ?3 AND b.dir = d.id
+         WHERE d.parent = ?1 AND b.total < ?4 AND NOT EXISTS(SELECT 1 FROM sizes a WHERE a.scan = ?2 AND a.dir = d.id)",
+        params![dir, old, new, SMALL],
+        |r| r.get::<_, i64>(0),
+    )
+    .map(|bytes| bytes as u64)
 }
 
 /// The direct children of `dir` plus its own files, biggest growth first.
@@ -213,21 +288,15 @@ pub fn changes(db: &Connection, dir: i64, old: i64, new: i64) -> Result<Vec<Chan
             })
         })?
         .collect::<Result<_>>()?;
-    let own = |scan: i64| -> Result<u64> {
-        let own: Option<i64> = db
-            .query_row("SELECT own FROM sizes WHERE scan = ?1 AND dir = ?2", [scan, dir], |r| r.get(0))
-            .optional()?;
-        Ok(own.unwrap_or(0) as u64)
-    };
-    let mut files = Change { dir: None, name: "Files directly in this folder".into(), old: own(old)?, new: own(new)?, partial: false };
-    // A month-old scan keeps its small folders inside its own files (see `prune`), so the newer side
-    // is folded the same way, or each of them would look new.
-    let folded: bool = db.query_row(
-        "SELECT taken < (SELECT max(taken) FROM scans WHERE root = o.root) - 30 * 86400 FROM scans o WHERE id = ?1",
-        [old],
-        |r| r.get(0),
-    )?;
-    if folded {
+    let left = LeftOut::between(db, old, new)?;
+    rows.retain(|r| r.dir.is_none_or(|d| !left.dirs.contains(&d)));
+    for row in &mut rows {
+        let (a, b) = left.trim(row.dir.unwrap_or(0), row.old as i64, row.new as i64);
+        (row.old, row.new) = (a as u64, b as u64);
+    }
+    let mut files = Change { dir: None, name: "Files directly in this folder".into(), old: own(db, old, dir)?, new: own(db, new, dir)?, partial: false };
+    // The newer side is folded the same way, or each small folder would look new.
+    if folded(db, old)? {
         files.name = "Loose files and small folders".into();
         rows.retain(|r| {
             let small = r.old == 0 && r.new < SMALL as u64;
@@ -260,11 +329,15 @@ const HOT_ROWS: usize = 50;
 pub fn growth(db: &Connection, old: i64, new: i64, total: i64) -> Result<Vec<Hot>> {
     let floor = HOT_FLOOR.max(total / HOT_ROWS as i64);
     // A child is always inserted after its parent, so descending ids visit children first.
-    let mut query = db.prepare(
+    let left = LeftOut::between(db, old, new)?;
+    // Taking bytes off one side can turn a loss into growth, so these are looked at whatever they grew.
+    let trimmed: Vec<String> = left.off.keys().map(i64::to_string).collect();
+    let mut query = db.prepare(&format!(
         "SELECT d.id, d.parent, b.total, IFNULL(a.total, 0), b.partial
          FROM sizes b LEFT JOIN sizes a ON a.scan = ?1 AND a.dir = b.dir CROSS JOIN dirs d ON d.id = b.dir
-         WHERE b.scan = ?2 AND b.total - IFNULL(a.total, 0) >= ?3 ORDER BY b.dir DESC",
-    )?;
+         WHERE b.scan = ?2 AND (b.total - IFNULL(a.total, 0) >= ?3 OR b.dir IN ({})) ORDER BY b.dir DESC",
+        trimmed.join(",")
+    ))?;
     let mut above = db.prepare("SELECT parent FROM dirs WHERE id = ?1")?;
     // Only a directory that itself grew this much can be listed, so the rest are never read.
     let mut rows = query.query([old, new, floor])?;
@@ -272,9 +345,9 @@ pub fn growth(db: &Connection, old: i64, new: i64, total: i64) -> Result<Vec<Hot
     let mut found = Vec::new();
     while let Some(r) = rows.next()? {
         let (id, parent): (i64, i64) = (r.get(0)?, r.get(1)?);
-        let (size, before): (i64, i64) = (r.get(2)?, r.get(3)?);
+        let (before, size) = left.trim(id, r.get(3)?, r.get(2)?);
         let rest = size - before - listed.get(&id).copied().unwrap_or(0);
-        if rest >= floor {
+        if rest >= floor && !left.covers(db, id)? {
             found.push((id, rest as u64, size as u64, r.get::<_, bool>(4)?));
             // Every ancestor, including ones the query skips, has these bytes explained.
             let mut at = parent;
@@ -345,15 +418,15 @@ pub fn day_before(scans: &[Scan], now: i64) -> Option<&Scan> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::fs;
     use std::os::unix::fs::{PermissionsExt, symlink};
 
-    struct Temp(PathBuf);
+    pub(crate) struct Temp(pub(crate) PathBuf);
 
     impl Temp {
-        fn new(name: &str) -> Self {
+        pub(crate) fn new(name: &str) -> Self {
             let dir = std::env::temp_dir().join(format!("disk-timeline-{}-{name}", std::process::id()));
             fs::create_dir_all(dir.join("root")).unwrap();
             Temp(dir.canonicalize().unwrap())
@@ -368,7 +441,7 @@ mod tests {
         }
     }
 
-    fn file(path: &Path, len: usize) {
+    pub(crate) fn file(path: &Path, len: usize) {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, vec![1u8; len]).unwrap();
     }
@@ -407,15 +480,16 @@ mod tests {
     fn prunes_to_one_scan_per_day_then_per_week() {
         let t = Temp::new("prune");
         let mut db = open(&t.0.join("data/db.sqlite")).unwrap();
-        let dir = |parent, name: &str| Dir { parent, name: name.into(), own: 1, total: 1, partial: false };
+        let dir = |parent, name: &str| scan::Dir { parent, name: name.into(), own: 1, total: 1, partial: false };
+        let tree = |dirs| Tree { dirs, files: vec![scan::File { dir: 0, name: "f".into(), bytes: 1 << 20, mtime: 0 }], ..Tree::default() };
         // Noon UTC, so two scans an hour apart share a local day.
         let day = |n: i64| 20_000 * 86400 + 43200 + n * 86400;
         // A directory seen only by a scan that gets pruned.
-        save(&mut db, &[dir(0, "/r"), dir(0, "short-lived")], day(0)).unwrap();
+        save(&mut db, &tree(vec![dir(0, "/r"), dir(0, "short-lived")]), day(0), &[]).unwrap();
         for n in 0..100 {
-            save(&mut db, &[dir(0, "/r")], day(n) + 3600).unwrap();
+            save(&mut db, &tree(vec![dir(0, "/r")]), day(n) + 3600, &[]).unwrap();
         }
-        save(&mut db, &[dir(0, "/r")], day(99) + 7200).unwrap();
+        save(&mut db, &tree(vec![dir(0, "/r")]), day(99) + 7200, &[]).unwrap();
 
         let kept = scans(&db, "/r").unwrap();
         let ages: Vec<i64> = kept.iter().map(|s| (day(99) + 7200 - s.taken) / 86400).collect();
@@ -426,6 +500,7 @@ mod tests {
         assert!((10..=12).contains(&old), "about one a week over 70 days, got {old}");
         let count = |sql: &str| db.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
         assert_eq!(count("SELECT count(*) FROM sizes"), kept.len() as i64);
+        assert_eq!(count("SELECT count(*) FROM files"), kept.len() as i64);
         assert_eq!(count("SELECT count(*) FROM dirs"), 1);
     }
 
@@ -440,7 +515,9 @@ mod tests {
         file(&root.join("locked/x"), 10);
         fs::set_permissions(root.join("locked"), fs::Permissions::from_mode(0o000)).unwrap();
 
-        let dirs = scan::scan(&root, &t.0.join("data"), &mut |_| {}).unwrap();
+        let tree = scan::scan(&root, &HashSet::new(), &mut |_| {}).unwrap();
+        assert_eq!(tree.files.len(), 1, "a hard-linked file is listed once");
+        let dirs = tree.dirs;
         assert!(dirs.iter().all(|d| d.name != "link"));
         assert!(dirs[0].total < 2 << 20, "hardlink or symlink counted twice: {}", dirs[0].total);
         assert!(dirs.iter().any(|d| d.name == "locked" && d.partial));

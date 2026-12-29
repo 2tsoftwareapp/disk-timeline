@@ -1,13 +1,15 @@
 //! The rows and what filters them.
 
-use rune::{Color, El, Spring, el, icon, row, text};
+use rune::{Align, Color, El, Side, Spring, col, el, icon, row, text};
 use rune::tok::{radius, type_};
 use crate::icons;
 use crate::state::{Filter, State, View};
-use crate::theme::{ROW_H, danger, delta_color, heading, heat, raised, signed, size, theme, tween};
+use crate::theme::{ROW_H, accent, danger, delta_color, heading, heat, raised, signed, size, theme, tween};
 use crate::ui::map::TILES;
-use crate::ui::menu::with_menu;
-use crate::widgets::{button, icon_button, segmented};
+use crate::state::overview::Group;
+use crate::export::Format;
+use crate::ui::menu::{On, with_menu};
+use crate::widgets::{button, icon_button, segmented, shorten, squeezed};
 
 pub(crate) fn toolbar(s: &State) -> El {
     let t = theme();
@@ -24,6 +26,18 @@ pub(crate) fn toolbar(s: &State) -> El {
             },
         ));
     }
+    if s.view == View::Hot {
+        left = left.child(segmented("hot-kind", 72.0, Some(usize::from(s.hot_files)), &[("hot-folders", "Folders"), ("hot-files", "Files")], |s, i| {
+            s.hot_files = i == 1;
+            s.refresh();
+        }));
+    }
+    if s.view == View::History {
+        left = left.child(segmented("group", 64.0, Some(s.group as usize), &[("by-day", "Days"), ("by-week", "Weeks"), ("by-month", "Months")], |s, i| {
+            s.group = [Group::Day, Group::Week, Group::Month][i];
+            s.read_history();
+        }));
+    }
     let drawable = s.items.iter().filter(|i| i.change.new > 0).count();
     if s.view == View::Map && drawable > TILES {
         left = left.child(
@@ -33,28 +47,68 @@ pub(crate) fn toolbar(s: &State) -> El {
     if s.view == View::Map {
         left = left.child(text("▲ grew  ▼ shrank").font(type_::LABEL).color(t.text_secondary));
     }
-    row().w_full().justify_between().center_y().child(left).child(segmented(
-        "view",
-        112.0,
-        Some(s.view as usize),
-        &[("view-list", "List"), ("view-map", "Treemap"), ("view-hot", "Biggest growth")],
-        |s, i| s.set_view([View::List, View::Map, View::Hot][i]),
-    ))
+    row().w_full().justify_between().center_y().child(left).child(row().gap(8.0).center_y()
+        .child(segmented(
+            "view",
+            98.0,
+            Some(s.view as usize),
+            &[("view-list", "List"), ("view-map", "Treemap"), ("view-hot", "Biggest growth"), ("view-history", "History")],
+            |s, i| s.set_view([View::List, View::Map, View::Hot, View::History][i]),
+        ))
+        .child(icon_button("export", "Save this comparison", &icons::SAVE, |s| s.export_open = true)))
+}
+
+/// The kinds of file a comparison can be saved as. None while it is closed.
+pub(crate) fn export_menu(s: &State) -> Option<El> {
+    if !s.export_open {
+        return None;
+    }
+    let t = theme();
+    let mut list = col().key("export-menu").role("menu").label("Save this comparison").anchored("export", Side::Bottom, Align::End, 6.0)
+        .w(230.0).padding(5.0).radius(radius::MD).fill(t.control_off).border(1.0, t.card_border).shadow(8.0, 30.0, t.shadow)
+        .focus_group()
+        .modal(true, |s: &mut State| s.export_open = false);
+    let kinds = [(Format::Html, "Report", "to read or print"), (Format::Csv, "CSV", "for a spreadsheet"), (Format::Json, "JSON", "for a program")];
+    for (format, name, about) in kinds {
+        list = list.child(row().key(format!("export-{}", format.name())).role("menuitem").label(format!("{name}, {about}")).w_full().h(30.0).px(10.0).gap(8.0)
+            .center_y().radius(radius::SM).hover_fill(accent()).focus_fill(accent()).focus_ring(0.0, 0.0, accent()).focusable(true)
+            .on_press(move |s: &mut State| s.export(format))
+            .child(text(name).font(type_::BODY).color(t.text))
+            .child(text(about).font(type_::LABEL).color(t.text_secondary)));
+    }
+    Some(list)
+}
+
+fn root_name(s: &State) -> String {
+    if s.root == s.home { "~".into() } else { s.root.file_name().unwrap_or(s.root.as_os_str()).to_string_lossy().into_owned() }
 }
 
 pub(crate) fn crumbs(s: &State) -> El {
     let t = theme();
     let mut crumbs = row().key("crumbs").gap(2.0).center_y();
     for (depth, (_, name)) in s.trail.iter().enumerate() {
-        let label = if depth == 0 && s.root == s.home { "~" } else { name };
+        // A deep trail keeps its start and the last two, so it always fits.
+        if depth > 0 && depth + 2 < s.trail.len() {
+            if depth == 1 {
+                let above = s.trail.len() - 3;
+                crumbs = crumbs.child(text("›").font(type_::BODY).color(t.text_secondary))
+                    .child(button("crumb-more", "…", t.bg, raised(), move |s| s.go_up(above)).label("Go up"));
+            }
+            continue;
+        }
+        let whole = if depth == 0 { root_name(s) } else { name.clone() };
+        let label = shorten(&whole, 22);
         if depth > 0 {
             crumbs = crumbs.child(text("›").font(type_::BODY).color(t.text_secondary));
         }
-        let fill = if depth + 1 == s.trail.len() { t.control_off } else { t.bg };
-        crumbs = crumbs.child(button(&format!("crumb-{depth}"), label, fill, raised(), move |s| {
-            s.trail.truncate(depth + 1);
-            s.refresh();
-        }));
+        let fill = if depth + 1 == s.trail.len() && !(s.loose && s.view == View::List) { t.control_off } else { t.bg };
+        crumbs = crumbs.child(button(&format!("crumb-{depth}"), &label, fill, raised(), move |s| {
+            s.go_up(depth);
+        }).help(whole));
+    }
+    if s.loose && s.view == View::List {
+        crumbs = crumbs.child(text("›").font(type_::BODY).color(t.text_secondary)).child(row().h(26.0).px(10.0).center_y().radius(radius::SM).fill(t.control_off)
+            .child(text("Files in this folder").font(type_::LABEL).color(t.text)));
     }
     crumbs
 }
@@ -79,7 +133,7 @@ pub(crate) fn line(s: &State, i: usize) -> El {
     }
     let name_color = if gone || dir.is_none() { t.text_secondary } else { t.text };
     let open = row().key("open").grow(1.0).min_w(0.0).h(ROW_H).gap(12.0).center_y()
-        .focusable(dir.is_some())
+        .focusable(true)
         .on_press(move |s: &mut State| {
             if let Some(i) = s.index(dir) {
                 s.open_dir(i);
@@ -90,7 +144,7 @@ pub(crate) fn line(s: &State, i: usize) -> El {
         ))
         .child(icon(if dir.is_some() { &icons::FOLDER } else { &icons::FILE }, 14.0)
             .color(if delta == 0 { t.text_secondary } else { color }))
-        .child(text(name).font(type_::BODY).color(name_color).grow(1.0).min_w(0.0).truncate())
+        .child(squeezed(name, 14).font(type_::BODY).color(name_color).grow(1.0).min_w(0.0).help(s.path(i).to_string_lossy().into_owned()))
         .child(el().w(120.0).h(6.0).radius(3.0).fill(t.control_track).child(
             el().key("bar").w(120.0 * share).h(6.0).radius(3.0).fill(color).motion(Spring::new(0.35, 0.0)),
         ))
@@ -123,7 +177,7 @@ pub(crate) fn line(s: &State, i: usize) -> El {
     let line = row().w_full().h(ROW_H).px(12.0).gap(8.0).center_y().radius(radius::MD).fill(t.card).opacity(fade)
         .hover_fill(Color::srgb(0x252528)).hover_motion(tween(0.1), tween(0.16))
         .child(open).child(buttons);
-    with_menu(line, dir)
+    with_menu(line, On::Dir(dir))
 }
 
 /// Column names, laid out with the same widths as `line`.

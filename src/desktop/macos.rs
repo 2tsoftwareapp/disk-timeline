@@ -2,6 +2,7 @@
 
 use crate::actions::TrashItem;
 use crate::scan;
+use std::collections::HashSet;
 use std::io::ErrorKind;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
@@ -95,7 +96,7 @@ fn bytes(path: &Path) -> Option<u64> {
     if !meta.is_dir() {
         return Some(meta.blocks() * 512);
     }
-    scan::scan(path, Path::new(""), &mut |_| {}).ok().map(|dirs| dirs[0].total)
+    scan::scan(path, &HashSet::new(), &mut |_| {}).ok().map(|tree| tree.dirs[0].total)
 }
 
 /// Permanent, and it empties the trash of every mounted disk. Finder may ask once more.

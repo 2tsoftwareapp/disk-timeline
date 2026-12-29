@@ -5,18 +5,18 @@ use rune::tok::{radius, type_};
 use std::borrow::Cow;
 use crate::state::State;
 use crate::theme::{danger, size, ROW_H, entering, theme};
-use crate::widgets::{button, quiet};
+use crate::widgets::{button, quiet, squeezed, tilde};
 use crate::ui::waiting;
 
 fn trash_line(s: &State, i: usize) -> El {
     let t = theme();
     let item = &s.trash[i];
     let name = item.from.file_name().unwrap_or(item.from.as_os_str()).to_string_lossy().into_owned();
-    let parent = item.from.parent().map_or_else(String::new, |p| p.to_string_lossy().into_owned());
+    let parent = item.from.parent().map_or_else(String::new, |p| tilde(p, &s.home));
     row().w_full().h(ROW_H).px(12.0).gap(12.0).center_y().radius(radius::MD).fill(t.card)
         .help(item.from.to_string_lossy().into_owned())
-        .child(text(name).font(type_::BODY).color(t.text).w(300.0).truncate())
-        .child(text(parent).font(type_::LABEL).color(t.text_secondary).grow(1.0).min_w(0.0).truncate())
+        .child(squeezed(name, 12).font(type_::BODY).color(t.text).w(300.0))
+        .child(squeezed(parent, 24).font(type_::LABEL).color(t.text_secondary).grow(1.0).min_w(0.0))
         .child(row().w(72.0).justify_end()
             .child(text(item.bytes.map_or("?".into(), size)).font(type_::LABEL).color(t.text_secondary)))
 }

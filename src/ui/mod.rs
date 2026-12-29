@@ -1,26 +1,36 @@
 //! The page, put together from its parts.
 
 pub(crate) mod chooser;
+pub(crate) mod files;
 pub(crate) mod guide;
 pub(crate) mod header;
 pub(crate) mod hero;
+pub(crate) mod history;
 pub(crate) mod list;
 pub(crate) mod map;
 pub(crate) mod menu;
+pub(crate) mod overview;
 pub(crate) mod range;
+pub(crate) mod settings;
+pub(crate) mod top;
 pub(crate) mod trash;
 
 use rune::{Cx, El, ScrollSpec, col, el, row, text};
 use rune::tok::{radius, type_};
 use std::borrow::Cow;
-use crate::state::{State, View};
+use crate::state::{Page, State, View};
 use crate::theme::{EMPTY, accent, ROW_H, danger, entering, hand, heading, size, theme, tooltip};
 use crate::ui::chooser::chooser;
 use crate::ui::guide::{guide, steps};
 use crate::ui::header::{gauge, header};
 use crate::ui::hero::summary;
 use crate::ui::list::line;
-use crate::ui::list::{columns, crumbs, toolbar};
+use crate::ui::files::{compared, files_page};
+use crate::ui::history::history;
+use crate::ui::list::{columns, crumbs, export_menu, toolbar};
+use crate::ui::overview::overview;
+use crate::ui::settings::settings;
+use crate::ui::top::{notice, tabs};
 use crate::ui::map::map;
 use crate::ui::menu::folder_menu;
 use crate::ui::range::range_dropdown;
@@ -50,7 +60,10 @@ pub(crate) fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .on_press(|s: &mut State| s.picker = None))
             .child(range_dropdown(s, picker));
     }
-    for over in [folder_menu(s, cx), chooser(s, cx)].into_iter().flatten() {
+    if s.export_open {
+        screen = screen.child(el().key("export-backdrop").anchored_backdrop("export").w_full().h_full().on_press(|s: &mut State| s.export_open = false));
+    }
+    for over in [export_menu(s), folder_menu(s, cx), chooser(s, cx), settings(s, cx)].into_iter().flatten() {
         screen = screen.child(over);
     }
     screen
@@ -58,18 +71,19 @@ pub(crate) fn view(s: &State, cx: &mut Cx<State>) -> El {
 
 fn page(s: &State, cx: &mut Cx<State>) -> El {
     let t = theme();
-    // macOS draws the window's buttons over the page, so they get a strip of their own above the
-    // header. The inset is 0 in full screen and on other systems, where nothing is in the way.
-    let top = if cx.titlebar_inset() > 0.0 { 36.0 } else { 16.0 };
-    let mut page = col().w_full().h_full().px(16.0).pt(top).pb(16.0).gap(12.0).fill(t.bg).child(header(s));
+    // macOS draws the window's buttons over the page, in line with the row of pages. The inset is 0
+    // in full screen and on other systems, where that row keeps the same distance as everything else.
+    let top = if cx.titlebar_inset() > 0.0 { 6.0 } else { 16.0 };
+    let mut page = col().w_full().h_full().px(16.0).pt(top).pb(16.0).gap(12.0).fill(t.bg).child(tabs(s)).child(header(s));
     if let Some(error) = &s.error {
         page = page.child(entering(
             row().key("error").w_full().padding(10.0).radius(radius::MD).fill(danger().alpha(0.18))
-                .child(text(format!("Error: {error}")).font(type_::BODY).color(t.text)),
+                .child(col().grow(1.0).min_w(0.0).child(text(format!("Error: {error}")).font(type_::BODY).color(t.text).wrap_anywhere())),
         ));
     }
+    page = page.children(notice(s));
     // Until there is a comparison to show, what is left to set up comes first.
-    let steps = if s.scans.len() < 2 && !s.show_trash { steps(s) } else { Vec::new() };
+    let steps = if s.scans.len() < 2 && !s.show_trash && s.page == Page::Changes { steps(s) } else { Vec::new() };
     let guiding = steps.iter().any(|step| !step.done);
     if s.blocked && !guiding {
         page = page.child(entering(
@@ -83,6 +97,11 @@ fn page(s: &State, cx: &mut Cx<State>) -> El {
     }
     if s.show_trash {
         return page.child(centred(gauge(s))).child(trash_panel(s));
+    }
+    match s.page {
+        Page::Files => return page.children(files_page(s)),
+        Page::Overview => return page.child(overview(s)),
+        Page::Changes => {}
     }
     if s.scans.len() < 2 {
         // With a comparison to show, the gauge sits beside the number instead.
@@ -101,7 +120,9 @@ fn page(s: &State, cx: &mut Cx<State>) -> El {
         _ => {}
     }
     page = page.child(summary(s)).child(toolbar(s));
-    page = page.child(if s.view == View::Hot {
+    page = page.child(if s.view == View::Hot && s.hot_files {
+        row().key("hot-note").h(26.0).center_y().child(text("The files that grew most, wherever they are. New ones may have been there under 1 MB.").font(type_::LABEL).color(t.text_secondary))
+    } else if s.view == View::Hot {
         let note = if s.items.is_empty() && s.growing.is_some() {
             "Calculating…"
         } else if s.items.is_empty() {
@@ -110,7 +131,7 @@ fn page(s: &State, cx: &mut Cx<State>) -> El {
             "Where the growth actually is, across all levels. The \"Change\" column counts nothing twice."
         };
         row().key("hot-note").h(26.0).center_y().child(text(note).font(type_::LABEL).color(t.text_secondary))
-    } else if s.trail.len() > 1 {
+    } else if s.trail.len() > 1 || s.loose && s.view == View::List {
         crumbs(s)
     } else {
         // The folder is already marked at the top.
@@ -124,7 +145,12 @@ fn page(s: &State, cx: &mut Cx<State>) -> El {
     );
     // Keyed by directory so every level opens at the top.
     let dir = s.trail.last().map_or(0, |d| d.0);
-    page.child(if s.view == View::Map {
+    if s.listing_files() {
+        return page.child(compared(s));
+    }
+    page.child(if s.view == View::History {
+        entering(col().key(format!("history-{dir}")).w_full().grow(1.0).min_h(0.0)).child(history(s, cx))
+    } else if s.view == View::Map {
         entering(col().key(format!("tree-{dir}")).w_full().grow(1.0).min_h(0.0)).child(map(s, cx))
     } else {
         let (key, first) = if s.view == View::Hot { ("hot".to_string(), "Grew in") } else { (format!("list-{dir}"), "Folder") };

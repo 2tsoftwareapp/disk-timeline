@@ -28,6 +28,14 @@ pub fn day(year: i32, month: u32, date: u32) -> String {
     format!("{year:04}-{month:02}-{date:02}")
 }
 
+/// Days since 1 January 1970, or 0 for something that is not a day.
+pub fn number(day: &str) -> i64 {
+    let (Some((year, month)), Some(date)) = (month_of(day), day.get(8..10).and_then(|d| d.parse::<i64>().ok())) else { return 0 };
+    let years = year as i64 - 1;
+    let before = years * 365 + years / 4 - years / 100 + years / 400 - 719_162;
+    before + (1..month).map(|m| month_len(year, m) as i64).sum::<i64>() + date - 1
+}
+
 /// Year and month of a `YYYY-MM-DD` day.
 pub fn month_of(day: &str) -> Option<(i32, u32)> {
     Some((day.get(0..4)?.parse().ok()?, day.get(5..7)?.parse().ok()?))
@@ -58,6 +66,11 @@ pub fn short(day: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn days_are_numbered_from_1970() {
+        assert_eq!([number("1970-01-01"), number("2000-03-01"), number("2026-12-29")], [0, 11_017, 20_816]);
+    }
 
     #[test]
     fn short_days() {

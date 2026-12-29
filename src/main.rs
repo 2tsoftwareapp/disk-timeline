@@ -1,5 +1,6 @@
 //! Disk Timeline: what grew between two scans.
-//! `disk-timeline` opens the window; `disk-timeline scan [DIR]` records one scan and exits.
+//! `disk-timeline` opens the window; `disk-timeline scan [DIR]` records one scan and exits;
+//! `disk-timeline export --format csv|json|html [DIR]` prints the latest comparison.
 
 #![forbid(unsafe_code)]
 
@@ -7,13 +8,19 @@ mod actions;
 mod alerts;
 mod calendar;
 mod db;
+mod duplicates;
+mod export;
+mod files;
 #[cfg_attr(target_os = "macos", path = "desktop/macos.rs")]
 #[cfg_attr(not(target_os = "macos"), path = "desktop/linux.rs")]
 mod desktop;
 mod icons;
+mod insights;
 #[cfg(target_os = "macos")]
 mod menu_bar;
+mod rules;
 mod scan;
+mod settings;
 mod state;
 mod theme;
 #[cfg(not(target_os = "macos"))]
@@ -23,7 +30,8 @@ mod ui;
 mod widgets;
 
 use rune::{AppSpec, Tx};
-use crate::state::{State, View};
+use crate::state::files::Tab;
+use crate::state::{Page, State, View};
 use crate::ui::view;
 
 fn main() {
@@ -33,6 +41,13 @@ fn main() {
             std::process::exit(alerts::scan_due().into());
         }
         std::process::exit(alerts::scan(args.get(1)).into());
+    }
+    if args.first().is_some_and(|a| a == "export") {
+        if let Err(e) = export::run(&args[1..]) {
+            eprintln!("disk-timeline: {e}");
+            std::process::exit(1);
+        }
+        return;
     }
     let tray = args.first().is_some_and(|a| a == "tray");
     #[cfg(target_os = "macos")]
@@ -59,7 +74,7 @@ fn main() {
         setup: Some(State::setup),
         poll: Some(|s, _, tx: &mut Tx| s.poll(tx)),
         // Headless snapshot of one level down.
-        scenes: &[("drill", |s| s.open_dir(0)), ("week", |s| s.preset(7)), ("map", |s| s.view = View::Map), ("hot", |s| s.set_view(View::Hot)), ("confirm", |s| s.trash(0)), ("point", |s| s.pointed = s.scans.last().map(|x| x.id)), ("guide", |s| s.daily = Some(false)), ("menu", |s| s.menu = Some(ui::menu::Menu { dir: s.items[0].change.dir, at: (300.0, 390.0), sure: true })), ("choose", State::choose_folder), ("range", State::open_picker), ("picking", |s| { s.open_picker(); s.pick("2026-11-19".into()); s.preview("2026-12-10"); })],
+        scenes: &[("drill", |s| s.open_dir(0)), ("week", |s| s.preset(7)), ("map", |s| s.view = View::Map), ("hot", |s| s.set_view(View::Hot)), ("confirm", |s| s.trash(0)), ("point", |s| s.pointed = s.scans.last().map(|x| x.id)), ("guide", |s| s.daily = Some(false)), ("menu", |s| s.menu = Some(ui::menu::Menu { on: ui::menu::On::Dir(s.items[0].change.dir), at: (300.0, 390.0), sure: true })), ("choose", State::choose_folder), ("range", State::open_picker), ("history", |s| s.set_view(View::History)), ("deep-history", |s| s.open_history(0)), ("loose", |s| { let i = s.index(None).unwrap(); s.open_dir(i); }), ("hot-files", |s| { s.hot_files = true; s.set_view(View::Hot); }), ("files", |s| s.set_page(Page::Files)), ("old-files", |s| { s.files.age = 2; s.set_page(Page::Files); }), ("types", |s| { s.set_page(Page::Files); s.set_tab(Tab::Types); }), ("copies", |s| { s.set_page(Page::Files); s.set_tab(Tab::Copies); }), ("copied", |s| { s.set_page(Page::Files); s.set_tab(Tab::Copies); s.find_copies(); }), ("overview", |s| s.set_page(Page::Overview)), ("deep", |s| { for name in ["Library", "Containers"] { if let Some(i) = s.items.iter().position(|x| x.change.name == name) { s.open_dir(i); } } s.open_dir(0); }), ("long", |s| s.error = Some(format!("{}: Operation not permitted (os error 1)", s.path(3).join("x".repeat(180)).display()))), ("left-out", |s| { let p = s.path(3); s.ignore(p); }), ("settings", |s| s.settings_open = true), ("export", |s| s.export_open = true), ("picking", |s| { s.open_picker(); s.pick("2026-11-19".into()); s.preview("2026-12-10"); })],
         ..AppSpec::new("Disk Timeline", (960.0, 760.0), State::load, view)
     };
     #[cfg(target_os = "macos")]
@@ -243,9 +258,9 @@ mod tests {
         let (mut rt, dir) = compared("gone");
         std::fs::remove_dir_all(&dir).unwrap();
         let id = rt.state.items[victim(&rt.state)].change.dir;
-        assert!(!ui::menu::groups(&rt.state, id).is_empty());
+        assert!(!ui::menu::groups(&rt.state, &ui::menu::On::Dir(id)).is_empty());
         rt.state.trashed.extend(id);
-        assert!(ui::menu::groups(&rt.state, id).is_empty());
+        assert!(ui::menu::groups(&rt.state, &ui::menu::On::Dir(id)).is_empty());
     }
 
     #[test]
@@ -349,13 +364,11 @@ mod tests {
     #[test]
     fn the_header_clears_the_window_buttons() {
         let (mut rt, dir) = compared("lights");
-        // As in full screen or on Linux, then as in a macOS window.
-        rt.set_titlebar_inset(0.0);
-        settle(&mut rt);
-        let bare = rt.find("scan").unwrap().1;
         rt.set_titlebar_inset(78.0);
         settle(&mut rt);
-        assert_eq!(rt.find("scan").unwrap().1 - bare, 20.0);
+        // The buttons are in line with the pages, which start to the right of them, and end above the rest.
+        assert!(rt.presented("page-changes").unwrap().0[0] > 78.0 + 16.0);
+        assert!(rt.presented("header").unwrap().0[1] > 32.0);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -369,6 +382,8 @@ mod tests {
         (s.blocked, s.daily) = (false, Some(true));
         assert_eq!(done(&s), [true, false, true]);
     }
+
+    mod pages;
 
     #[test]
     fn preset_picks_the_scan_nearest_the_target() {

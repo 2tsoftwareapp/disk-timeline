@@ -45,3 +45,22 @@ pub static CHEVRON: Icon = icon(
     "chevron-down",
     r#"<path d="M4 6L8 10L12 6" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"/>"#,
 );
+
+pub static SLIDERS: Icon = icon(
+    "sliders",
+    r#"<path d="M2 5H8.5M12.5 5H14M2 11H3.5M7.5 11H14M12.5 5A2 2 0 1 1 8.5 5A2 2 0 1 1 12.5 5M7.5 11A2 2 0 1 1 3.5 11A2 2 0 1 1 7.5 11" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"/>"#,
+);
+
+pub static SAVE: Icon = icon(
+    "save",
+    r#"<path d="M8 2.5V9.5M5 6.75L8 9.75L11 6.75M2.5 10.5V13.5H13.5V10.5" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"/>"#,
+);
+
+pub static CLOSE: Icon = icon(
+    "close",
+    r#"<path d="M4 4L12 12M12 4L4 12" stroke="currentColor" stroke-linecap="round"/>"#,
+);
+
+pub static MINUS: Icon = icon("minus", r#"<path d="M4 8H12" stroke="currentColor" stroke-linecap="round"/>"#);
+
+pub static PLUS: Icon = icon("plus", r#"<path d="M4 8H12M8 4V12" stroke="currentColor" stroke-linecap="round"/>"#);

@@ -8,7 +8,7 @@ use std::sync::mpsc::Receiver;
 use crate::icons;
 use crate::state::State;
 use crate::theme::{accent, entering, heading, raised, theme};
-use crate::widgets::{button, quiet};
+use crate::widgets::{button, quiet, shorten, squeezed, tilde};
 
 const ROW: f32 = 32.0;
 
@@ -42,7 +42,7 @@ fn line(s: &State, i: usize) -> El {
             }
         })
         .child(icon(&icons::FOLDER, 14.0).color(t.text_secondary))
-        .child(text(name).font(type_::BODY).color(t.text).grow(1.0).min_w(0.0).truncate())
+        .child(squeezed(name, 12).font(type_::BODY).color(t.text).grow(1.0).min_w(0.0))
         .child(text("›").font(type_::BODY).color(t.text_secondary))
 }
 
@@ -86,13 +86,13 @@ pub(crate) fn chooser(s: &State, cx: &Cx<State>) -> Option<El> {
     };
     let name = c.dir.file_name().map_or("whole disk".into(), |n| n.to_string_lossy());
     // A long name would push Cancel out of the panel.
-    let name = if name.chars().count() > 28 { format!("{}…", name.chars().take(27).collect::<String>()) } else { name.into_owned() };
+    let name = shorten(&name, 28);
     let (w, h) = cx.window_size();
     let panel = col().key("chooser").role("dialog").label("Choose a folder to watch").w(520.0).h((h - 80.0).min(520.0)).padding(18.0).gap(12.0)
         .radius(14.0).fill(t.card).border(1.0, t.card_border).shadow(8.0, 30.0, t.shadow)
         .modal(true, |s: &mut State| s.chooser = None)
         .child(text("Choose a folder to watch").font(heading(18.0)).color(t.text))
-        .child(text(c.dir.to_string_lossy().into_owned()).font(type_::LABEL).color(t.text_secondary).truncate())
+        .child(squeezed(tilde(&c.dir, &s.home), 36).font(type_::LABEL).color(t.text_secondary).help(c.dir.to_string_lossy().into_owned()))
         .child(places)
         .child(list)
         .child(row().w_full().gap(8.0).justify_end()

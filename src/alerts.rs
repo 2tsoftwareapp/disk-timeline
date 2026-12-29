@@ -2,43 +2,54 @@
 
 use crate::state::hot_item;
 use crate::theme::size;
+use crate::settings::Settings;
 use crate::{actions, db};
+use rusqlite::Connection;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
-/// Growth in a day that is worth interrupting someone for.
-const ALERT: i64 = 5 << 30;
+/// The settings, or the defaults when the file is broken, which must not cost anyone their warnings.
+fn settings(db_path: &Path) -> Settings {
+    Settings::load(db_path).unwrap_or_else(|e| {
+        eprintln!("disk-timeline: {e}");
+        Settings::default()
+    })
+}
 
-/// Warns when the history says the disk holding `root` fills up within this many days.
-const FULL_SOON: u64 = 7;
-
-/// Notifies when `root` gained `ALERT` or more since about a day ago, naming where most of it went,
-/// or when the disk is filling fast enough to run out within `FULL_SOON` days.
-fn warn_if_grown(db_path: &Path, root: &Path) -> Result<(), Box<dyn std::error::Error>> {
+/// Notifies when `root` gained as much as the settings say since about a day ago, naming where most
+/// of it went, or when the disk is filling fast enough to run out within the days they give.
+fn warn_if_grown(db_path: &Path, root: &Path, settings: &Settings) -> Result<(), Box<dyn std::error::Error>> {
     let db = db::open(db_path)?;
     let name = root.canonicalize()?.to_string_lossy().into_owned();
     let scans = db::scans(&db, &name)?;
     let Some(now) = scans.last() else { return Ok(()) };
     let meta = std::fs::metadata(root)?;
     let (free, _) = actions::disk_space(root)?;
-    if let db::Forecast::Days(days) = db::forecast(&scans, free) {
-        if days <= FULL_SOON {
-            let body = format!("At the current pace the disk holding {name} is full in about {days} days.");
-            actions::notify_daily(db_path, &format!("soon-{}", meta.dev()), "Disk filling up", &body)?;
-        }
+    if let db::Forecast::Days(days) = db::forecast(&scans, free)
+        && days <= settings.full_days
+    {
+        let body = format!("At the current pace the disk holding {name} is full in about {days} days.");
+        actions::notify_daily(db_path, &format!("soon-{}", meta.dev()), "Disk filling up", &body)?;
     }
     let Some(before) = db::day_before(&scans, now.taken) else { return Ok(()) };
-    let grown = now.total as i64 - before.total as i64;
-    if grown < ALERT {
-        return Ok(());
+    let Some(body) = growth_warning(&db, &name, before, now, settings)? else { return Ok(()) };
+    actions::notify_daily(db_path, &format!("grown-{}-{}", meta.dev(), meta.ino()), "Disk usage is growing fast", &body)?;
+    Ok(())
+}
+
+/// What to say about the growth between two scans, if it is worth interrupting someone for.
+fn growth_warning(db: &Connection, name: &str, before: &db::Scan, now: &db::Scan, settings: &Settings) -> rusqlite::Result<Option<String>> {
+    let (old, new, _) = db::totals(db, before.id, now.id)?;
+    let grown = new as i64 - old as i64;
+    if grown <= 0 || (grown as u64) < settings.growth_gb << 30 {
+        return Ok(None);
     }
     let mut body = format!("{name} grew {} since {}.", size(grown as u64), before.when);
-    if let Some(top) = db::growth(&db, before.id, now.id, grown)?.into_iter().next() {
+    if let Some(top) = db::growth(db, before.id, now.id, grown)?.into_iter().next() {
         let at = hot_item(top).change;
         body.push_str(&format!(" Mostly in {} (+{}).", at.name, size(at.delta().max(0) as u64)));
     }
-    actions::notify_daily(db_path, &format!("grown-{}-{}", meta.dev(), meta.ino()), "Disk usage is growing fast", &body)?;
-    Ok(())
+    Ok(Some(body))
 }
 
 /// One line per filesystem holding a watched folder, then the last scan of home.
@@ -46,6 +57,7 @@ fn warn_if_grown(db_path: &Path, root: &Path) -> Result<(), Box<dyn std::error::
 pub(crate) fn status(db_path: &Path) -> (Vec<String>, bool) {
     let home = db::home();
     let roots = db::roots(db_path, &home).unwrap_or_else(|_| vec![home.clone()]);
+    let settings = settings(db_path);
     let (mut lines, mut seen, mut low) = (Vec::new(), Vec::new(), false);
     for root in &roots {
         let Ok(device) = std::fs::metadata(root).map(|m| m.dev()) else { continue };
@@ -54,9 +66,9 @@ pub(crate) fn status(db_path: &Path) -> (Vec<String>, bool) {
         }
         seen.push(device);
         let Ok((free, total)) = actions::disk_space(root) else { continue };
-        low |= actions::nearly_full(free, total);
+        low |= settings.nearly_full(free, total);
         lines.push(format!("{}: {} free of {}", root.display(), size(free), size(total)));
-        if let Err(e) = actions::warn_if_nearly_full(db_path, root) {
+        if let Err(e) = actions::warn_if_nearly_full(db_path, root, &settings) {
             eprintln!("disk-timeline: {e}");
         }
     }
@@ -129,6 +141,7 @@ pub(crate) fn scan(dir: Option<&String>) -> bool {
 fn scan_roots(db_path: &Path, roots: Vec<PathBuf>) -> bool {
     // One folder failing, say an unmounted disk, must not cost the others their scan.
     let mut failed = false;
+    let settings = settings(db_path);
     for root in roots {
         if let Err(e) = db::record(db_path, &root, &mut |_| {}) {
             eprintln!("disk-timeline: {}: {e}", root.display());
@@ -136,10 +149,10 @@ fn scan_roots(db_path: &Path, roots: Vec<PathBuf>) -> bool {
             continue;
         }
         // The scan is stored either way, so a failed warning is only reported.
-        if let Err(e) = warn_if_grown(db_path, &root) {
+        if let Err(e) = warn_if_grown(db_path, &root, &settings) {
             eprintln!("disk-timeline: {e}");
         }
-        if let Err(e) = actions::warn_if_nearly_full(db_path, &root) {
+        if let Err(e) = actions::warn_if_nearly_full(db_path, &root, &settings) {
             eprintln!("disk-timeline: {e}");
         }
     }
@@ -149,6 +162,31 @@ fn scan_roots(db_path: &Path, roots: Vec<PathBuf>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::scan::{Dir, Tree};
+
+    #[test]
+    fn a_lower_threshold_warns_once() {
+        let t = db::tests::Temp::new("threshold");
+        let db_path = t.0.join("data/db.sqlite");
+        let mut db = db::open(&db_path).unwrap();
+        for (day, gb) in [(20_000, 10), (20_001, 13)] {
+            let top = Dir { parent: 0, name: "/r".into(), own: gb << 30, total: gb << 30, partial: false };
+            db::save(&mut db, &Tree { dirs: vec![top], ..Tree::default() }, day * 86400, &[]).unwrap();
+        }
+        let scans = db::scans(&db, "/r").unwrap();
+        let warn = |s: &Settings| growth_warning(&db, "/r", &scans[0], &scans[1], s).unwrap();
+        assert_eq!(warn(&Settings::default()), None, "3 GB is under the default");
+        let body = warn(&Settings { growth_gb: 2, ..Settings::default() }).unwrap();
+        assert!(body.contains("grew 3.0 GB"), "{body}");
+        let mut sent = 0;
+        for _ in 0..2 {
+            actions::once_a_day(&db_path, "grown", || {
+                sent += 1;
+                Ok(())
+            }).unwrap();
+        }
+        assert_eq!(sent, 1);
+    }
 
     #[test]
     fn a_scan_is_due_after_about_a_day() {

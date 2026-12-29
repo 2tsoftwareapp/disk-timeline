@@ -4,7 +4,7 @@ use rune::{Color, Cx, El, Spring, col, el, row, text};
 use rune::tok::{radius, type_};
 use crate::treemap;
 use crate::state::State;
-use crate::ui::menu::with_menu;
+use crate::ui::menu::{On, with_menu};
 use crate::theme::{HUES, delta_color, signed, size, theme, tween};
 
 pub(crate) const TILES: usize = 40;
@@ -59,7 +59,7 @@ pub(crate) fn map(s: &State, cx: &mut Cx<State>) -> El {
             tile = tile.child(el().absolute(4.0, 4.0).size(8.0, 8.0).radius(4.0)
                 .fill(delta_color(c.delta())).border(1.5, t.bg));
         }
-        area = area.child(with_menu(tile, dir));
+        area = area.child(with_menu(tile, On::Dir(dir)));
     }
     area
 }

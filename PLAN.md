@@ -1,10 +1,35 @@
 # Disk Timeline: implementation plan
 
-Written 2026-12-29 against commit 45c8b77. Nothing in this plan is implemented yet.
+Written 2026-12-29 against commit 45c8b77. All phases are implemented since; the text below is the plan as it was, and this section says where the result differs.
 
-## Where the app stands
+## What came out
 
-| Asked for | Today |
+| Phase | State |
+|---|---|
+| 0. CI | Workflow written, for Linux and macOS. It has not run on GitHub yet |
+| 1. File-level diff | Done |
+| 2. Growth history per folder | Done. The view is called "History" |
+| 3. Large and old files, export, ignored folders, alert settings | Done |
+| 4. File types, insights, overview | Done |
+| 5. Duplicates, HTML report | Done |
+
+**Where it differs**
+- The duplicate search does not run at idle priority. It rests after each read for as long as the read took.
+- Tile actions in the treemap are in the right-click menu, not on the tile.
+- The ignored folders and the thresholds are changed in the app's settings. The files `ignore` and `settings` can still be edited by hand.
+
+**Measured** on a Mac, a folder with 32,247 folders and 7,737 files of 1 MiB or more, against the version before this plan:
+- Time per scan: 3 to 8 s in four scans, against 5 to 7 s in three. The difference is within the noise.
+- Memory: 30 MB, against 29 MB.
+- Database: 1.2 MB per scan, against 0.6 MB. Files take half of it. That folder holds many build outputs, so it is on the high side.
+
+**Still open**
+- The insight thresholds are a first guess. They need 14 days of real scans to be tuned.
+- The new version has not scanned a whole home folder yet.
+
+## Where the app stood
+
+| Asked for | Then |
 |---|---|
 | Disk scanning, scheduled scan | Done. `scan` command and a daily systemd timer at idle priority |
 | Compare any two scans | Done. Calendar, presets and the timeline bars |
