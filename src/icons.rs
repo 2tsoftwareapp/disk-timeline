@@ -31,6 +31,16 @@ pub static CALENDAR: Icon = icon(
     r#"<path d="M2.5 3.5H13.5V13.5H2.5V3.5ZM2.5 6.5H13.5M5.5 2V5M10.5 2V5" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"/>"#,
 );
 
+pub static LEFT: Icon = icon(
+    "chevron-left",
+    r#"<path d="M10 4L6 8L10 12" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"/>"#,
+);
+
+pub static RIGHT: Icon = icon(
+    "chevron-right",
+    r#"<path d="M6 4L10 8L6 12" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"/>"#,
+);
+
 pub static CHEVRON: Icon = icon(
     "chevron-down",
     r#"<path d="M4 6L8 10L12 6" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"/>"#,

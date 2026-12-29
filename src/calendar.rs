@@ -44,9 +44,27 @@ pub fn scans_between(days: &[&str], a: &str, b: &str) -> Option<(usize, usize)> 
     (old < new).then_some((old, new))
 }
 
+pub const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+/// "2026-12-29" as "29 Dec".
+pub fn short(day: &str) -> String {
+    let month = month_of(day).and_then(|(_, month)| MONTHS.get((month as usize).checked_sub(1)?));
+    match (month, day.get(8..10)) {
+        (Some(month), Some(date)) => format!("{} {}", date.trim_start_matches('0'), &month[..3]),
+        _ => day.to_string(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn short_days() {
+        assert_eq!(short("2026-12-29"), "29 Dec");
+        assert_eq!(short("2026-05-01"), "1 May");
+        assert_eq!(short("odd"), "odd");
+    }
 
     #[test]
     fn month_grid_and_range() {

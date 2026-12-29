@@ -55,7 +55,7 @@ impl Filter {
     }
 }
 
-/// The open date range dropdown. It edits a draft that only "Apply" or a preset commits.
+/// The open date range dropdown. The second day pressed, or a quick range, commits it.
 pub(crate) struct Picker {
     /// The left one of the two months on screen.
     pub(crate) year: i32,
@@ -65,6 +65,8 @@ pub(crate) struct Picker {
     pub(crate) to: Option<String>,
     /// The day under the pointer, to preview the range before the second press.
     pub(crate) hover: Option<String>,
+    /// False until a day is pressed.
+    pub(crate) touched: bool,
 }
 
 impl Picker {
@@ -607,7 +609,7 @@ impl State {
         // The newer end goes in the right-hand month.
         let Some((year, month)) = calendar::month_of(&new.day) else { return };
         let (year, month) = calendar::shift(year, month, -1);
-        self.picker = Some(Picker { year, month, from: old.day.clone(), to: Some(new.day.clone()), hover: None });
+        self.picker = Some(Picker { year, month, from: old.day.clone(), to: Some(new.day.clone()), hover: None, touched: false });
     }
 
     pub(crate) fn turn_month(&mut self, by: i32) {
@@ -619,10 +621,16 @@ impl State {
     /// A press completes a range in progress, and otherwise starts a new one.
     pub(crate) fn pick(&mut self, day: String) {
         let Some(picker) = &mut self.picker else { return };
-        if picker.to.is_none() {
-            picker.to = Some(day);
-        } else {
+        picker.touched = true;
+        if picker.to.is_some() {
             (picker.from, picker.to, picker.hover) = (day, None, None);
+            return;
+        }
+        picker.to = Some(day);
+        // Days that come to a single scan leave the calendar open, which says so.
+        if let Some((old, new)) = self.drafted() {
+            self.picker = None;
+            self.compare(old, new);
         }
     }
 
@@ -633,18 +641,27 @@ impl State {
     }
 
     /// The two scans the draft would compare, if it has two to compare.
+    /// The scans the picked days come to, counting the day under the pointer as the second one.
     pub(crate) fn drafted(&self) -> Option<(usize, usize)> {
-        let picker = self.picker.as_ref()?;
+        let (from, to) = self.picker.as_ref()?.shown();
+        // As opened, the calendar stands for what is on screen, which may be two scans of one day.
+        if self.picker.as_ref().is_some_and(|p| !p.touched) {
+            return Some((self.old, self.new));
+        }
         let days: Vec<&str> = self.scans.iter().map(|s| s.day.as_str()).collect();
-        calendar::scans_between(&days, &picker.from, picker.to.as_deref().unwrap_or(&picker.from))
+        calendar::scans_between(&days, from, to)
     }
 
-    pub(crate) fn apply(&mut self) {
-        let Some((old, new)) = self.drafted() else { return };
+    /// The scans `preset` would compare. None where the history does not go back that far.
+    pub(crate) fn preset_range(&self, days: i64) -> Option<(usize, usize)> {
+        let taken: Vec<i64> = self.scans.iter().map(|s| s.taken).collect();
+        let new = taken.len().checked_sub(1).filter(|&new| new > 0)?;
+        (taken[0] <= taken[new] - days * 86400 + 43200).then(|| (closest(&taken, days), new))
+    }
+
+    pub(crate) fn compare(&mut self, old: usize, new: usize) {
         (self.old, self.new) = (old, new);
-        self.picker = None;
-        self.short = None;
-        self.preset = None;
+        (self.preset, self.short) = (None, None);
         self.refresh();
     }
 }

@@ -19,6 +19,13 @@ pub struct Scan {
     pub avail: Option<u64>,
 }
 
+impl Scan {
+    /// The local time of day, as `HH:MM`.
+    pub fn time(&self) -> &str {
+        self.when.split_once(' ').map_or("", |(_, time)| time)
+    }
+}
+
 #[derive(Clone)]
 pub struct Change {
     /// None for the files directly in the directory.

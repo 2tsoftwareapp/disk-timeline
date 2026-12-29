@@ -24,7 +24,7 @@ The banner is an illustration. The screenshots show the app on a made-up home fo
 
 | | |
 |---|---|
-| 📅 **Compare** | Pick two scanned days, or press a bar on the timeline; point at a bar to see its date, total and change |
+| 📅 **Compare** | Pick two days on a calendar that marks when the disk grew or shrank, or press a bar on the timeline; point at a bar to see its date, total and change |
 | 🔢 **At a glance** | How much the folder grew or shrank, the folder that moved most, and how full the disk is |
 | 📈 **Biggest growth** | Where the new bytes sit, across all levels, without counting them twice |
 | 🟦 **Treemap** | Folders sized by what they hold now, marked ▲ or ▼ when they changed |

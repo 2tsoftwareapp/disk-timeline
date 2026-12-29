@@ -1,9 +1,11 @@
 //! The number to read first and the timeline under it.
 
 use rune::{El, col, el, icon, row, text};
-use rune::tok::{radius, type_};
+use rune::tok::type_;
+use crate::calendar;
 use crate::db;
 use crate::ui::header::gauge;
+use crate::ui::range::{length, span};
 use crate::icons;
 use crate::state::{Item, State, View};
 use crate::theme::{ARROW, UNDERLINE, accent, delta_color, hand, heading, heat, raised, shrank, signed, size, theme};
@@ -13,14 +15,18 @@ use crate::widgets::{centred, pressable, sketch};
 fn range_button(s: &State) -> El {
     let t = theme();
     let (old, new) = (&s.scans[s.old], &s.scans[s.new]);
-    pressable(row().key("range").role("button").label("Choose a time range"))
-        .expanded(s.picker.is_some())
-        .h(32.0).px(12.0).gap(8.0).center_y().radius(radius::MD).fill(t.control_track).border(1.0, t.card_border)
+    let open = s.picker.is_some();
+    let mut button = pressable(row().key("range").role("button").label("Choose a time range"))
+        .expanded(open)
+        .h(34.0).px(14.0).gap(10.0).center_y().radius(17.0).fill(if open { raised() } else { t.control_off })
         .hover_fill(raised())
         .on_press(State::open_picker)
-        .child(icon(&icons::CALENDAR, 16.0).color(t.text_secondary))
-        .child(text(format!("{}  →  {}", old.when, new.when)).font(type_::TITLE).color(t.text))
-        .child(icon(&icons::CHEVRON, 14.0).color(t.text_secondary))
+        .child(icon(&icons::CALENDAR, 15.0).color(t.text_secondary))
+        .child(text(span(old, new)).font(type_::TITLE).color(t.text));
+    if let Some(length) = length(old, new) {
+        button = button.child(text(length).font(type_::LABEL).color(t.text_secondary));
+    }
+    button.child(icon(&icons::CHEVRON, 13.0).color(t.text_secondary))
 }
 
 /// The strokes start once the number is well under way.
@@ -73,14 +79,19 @@ pub(crate) fn summary(s: &State) -> El {
     hero.child(timeline(s))
 }
 
+/// "29 Dec, 20:07".
+fn moment(scan: &db::Scan) -> String {
+    format!("{}, {}", calendar::short(&scan.day), scan.time())
+}
+
 /// One scan in words: when, how much, and what changed since the one before.
 pub(crate) fn about(s: &State, i: usize) -> String {
     let scan = &s.scans[i];
     let change = match i.checked_sub(1).map(|before| &s.scans[before]) {
-        Some(before) => format!("{} since {}", signed(scan.total as i64 - before.total as i64), before.when),
+        Some(before) => format!("{} since {}", signed(scan.total as i64 - before.total as i64), moment(before)),
         None => "first scan".into(),
     };
-    format!("{} · {} · {change}", scan.when, size(scan.total))
+    format!("{} · {} · {change}", moment(scan), size(scan.total))
 }
 
 const BAR_H: f32 = 36.0;
@@ -125,15 +136,13 @@ fn timeline(s: &State) -> El {
             slot = pressable(slot.role("button").label(label))
                 .hover_brightness(1.5)
                 .on_press(move |s: &mut State| {
-                    (s.old, s.new) = (i, s.scans.len() - 1);
-                    (s.preset, s.short) = (None, None);
-                    s.refresh();
+                    s.compare(i, s.scans.len() - 1);
                 });
         }
         bars = bars.child(slot);
     }
     let date = |scan: Option<&db::Scan>| {
-        text(scan.map_or_else(String::new, |x| x.when.clone())).font(hand(15.0)).color(t.text_secondary)
+        text(scan.map_or_else(String::new, moment)).font(hand(15.0)).color(t.text_secondary)
     };
     let pointed = s.pointed.and_then(|id| s.scans.iter().position(|scan| scan.id == id));
     let caption = pointed.map_or_else(

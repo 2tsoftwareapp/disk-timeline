@@ -59,7 +59,7 @@ fn main() {
         setup: Some(State::setup),
         poll: Some(|s, _, tx: &mut Tx| s.poll(tx)),
         // Headless snapshot of one level down.
-        scenes: &[("drill", |s| s.open_dir(0)), ("week", |s| s.preset(7)), ("map", |s| s.view = View::Map), ("hot", |s| s.set_view(View::Hot)), ("confirm", |s| s.trash(0)), ("point", |s| s.pointed = s.scans.last().map(|x| x.id)), ("guide", |s| s.daily = Some(false)), ("menu", |s| s.menu = Some(ui::menu::Menu { dir: s.items[0].change.dir, at: (300.0, 390.0), sure: true })), ("choose", State::choose_folder)],
+        scenes: &[("drill", |s| s.open_dir(0)), ("week", |s| s.preset(7)), ("map", |s| s.view = View::Map), ("hot", |s| s.set_view(View::Hot)), ("confirm", |s| s.trash(0)), ("point", |s| s.pointed = s.scans.last().map(|x| x.id)), ("guide", |s| s.daily = Some(false)), ("menu", |s| s.menu = Some(ui::menu::Menu { dir: s.items[0].change.dir, at: (300.0, 390.0), sure: true })), ("choose", State::choose_folder), ("range", State::open_picker), ("picking", |s| { s.open_picker(); s.pick("2026-11-19".into()); s.preview("2026-12-10"); })],
         ..AppSpec::new("Disk Timeline", (960.0, 760.0), State::load, view)
     };
     #[cfg(target_os = "macos")]
@@ -269,6 +269,65 @@ mod tests {
         assert!(rt.state.chooser.as_ref().unwrap().dir.ends_with("root/victim"));
         escape(&mut rt);
         assert!(rt.state.chooser.is_none());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A window on one scan per given day, each with its total in GB.
+    fn history(name: &str, days: &[(&str, i64)]) -> (Runtime<State>, std::path::PathBuf) {
+        let (rt, dir) = compared(name);
+        let State { db_path, root, .. } = rt.state;
+        let db = db::open(&db_path).unwrap();
+        db.execute("DELETE FROM scans", []).unwrap();
+        for (day, gb) in days {
+            db.execute(
+                "INSERT INTO scans(taken, root, total) VALUES (unixepoch(?1 || ' 12:00', 'utc'), ?2, ?3)",
+                (day, root.to_str(), gb << 30),
+            ).unwrap();
+        }
+        let mut state = State { db_path, root, ..State::default() };
+        state.reload();
+        // The smallest window there is.
+        let mut rt = Runtime::new(state, view, (820.0, 600.0), Env { system_dark: true, scale: 1.0 });
+        settle(&mut rt);
+        (rt, dir)
+    }
+
+    #[test]
+    fn the_second_day_pressed_applies_the_range() {
+        let days = [("2026-10-30", 5), ("2026-11-03", 10), ("2026-11-20", 14), ("2026-12-01", 12), ("2026-12-29", 20)];
+        let (mut rt, dir) = history("range", &days);
+        press(&mut rt, "range");
+        let edge = rt.find("days-all").unwrap();
+        assert!(edge.0 < 820.0 - 92.0 - 16.0 && edge.1 < 584.0, "fits the smallest window: {edge:?}");
+        press(&mut rt, "day-2026-12-01");
+        assert!(rt.state.picker.is_some(), "the first press only starts a range");
+        let (x, y) = rt.find("day-2026-11-03").unwrap();
+        rt.pointer_move(x, y);
+        settle(&mut rt);
+        assert_eq!(rt.state.drafted(), Some((1, 3)), "follows the pointer, in either direction");
+        press(&mut rt, "day-2026-11-03");
+        assert!(rt.state.picker.is_none());
+        assert_eq!((rt.state.old, rt.state.new), (1, 3));
+
+        press(&mut rt, "range");
+        press(&mut rt, "day-2026-11-20");
+        press(&mut rt, "day-2026-11-20");
+        assert!(rt.state.picker.is_some() && rt.state.drafted().is_none(), "one scan is nothing to compare");
+        assert_eq!((rt.state.old, rt.state.new), (1, 3), "so what is on screen stays");
+        press(&mut rt, "days-all");
+        assert!(rt.state.picker.is_none());
+        assert_eq!((rt.state.old, rt.state.new), (0, 4));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_calendar_offers_only_what_the_history_has() {
+        let (mut rt, dir) = history("short", &[("2026-12-20", 5), ("2026-12-28", 7), ("2026-12-29", 6)]);
+        press(&mut rt, "range");
+        assert!(rt.find("days-7").is_some() && rt.find("days-30").is_none());
+        assert!(rt.find("month-prev").is_none() && rt.find("month-next").is_none());
+        press(&mut rt, "days-7");
+        assert_eq!((rt.state.old, rt.state.new), (0, 2));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
