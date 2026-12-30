@@ -72,13 +72,23 @@ pub fn ask_disk_access() -> Result<(), String> {
     Err("this system has no disk access setting".into())
 }
 
+fn data_dir(home: &Path) -> PathBuf {
+    std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".local/share"))
+}
+
+/// True for the trash itself and what is in it, on any disk. Other disks have `.Trash` or `.Trash-1000`.
+pub fn in_trash(path: &Path, home: &Path) -> bool {
+    path.starts_with(data_dir(home).join("Trash"))
+        || path.components().any(|c| c.as_os_str() == ".Trash" || c.as_os_str().to_string_lossy().starts_with(".Trash-"))
+}
+
 /// Everything `empty_trash` would delete, biggest first.
 pub fn trash_items(home: &Path) -> Result<Vec<TrashItem>, String> {
     let out = Command::new("gio").args(["trash", "--list"]).output().map_err(|e| format!("gio: {e}"))?;
     if !out.status.success() {
         return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
     }
-    let data = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".local/share"));
+    let data = data_dir(home);
     let found: Vec<(&str, &[u8])> = out
         .stdout
         .split(|&b| b == b'\n')

@@ -68,6 +68,11 @@ pub fn ask_disk_access() -> Result<(), String> {
     Err("this system has no disk access setting".into())
 }
 
+/// True for the Recycle Bin itself and what is in it, on any disk.
+pub fn in_trash(path: &Path, _home: &Path) -> bool {
+    path.components().any(|c| c.as_os_str().eq_ignore_ascii_case("$Recycle.Bin"))
+}
+
 /// Everything `empty_trash` would delete, biggest first.
 pub fn trash_items(_home: &Path) -> Result<Vec<TrashItem>, String> {
     // Every disk has a bin with a folder per account, named by the account's id.

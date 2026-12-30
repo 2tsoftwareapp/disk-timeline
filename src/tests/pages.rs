@@ -361,3 +361,44 @@ fn two_days_of_memory_are_compared() {
     press(&mut rt, "memory-now");
     assert!(rt.find("memory-by-day").is_none() && rt.state.memory.reading.is_some());
 }
+
+/// What is in the trash cannot be moved to the trash, wherever it is listed.
+#[cfg(target_os = "macos")]
+#[test]
+fn nothing_in_the_trash_can_be_trashed() {
+    let (mut rt, dir) = pages("in-trash");
+    let State { db_path, root, .. } = std::mem::take(&mut rt.state);
+    std::fs::create_dir_all(root.join(".Trash/old")).unwrap();
+    std::fs::write(root.join(".Trash/old/thrown"), vec![1u8; 1 << 20]).unwrap();
+    db::record(&db_path, &root, &mut |_| {}).unwrap();
+    let mut state = State { db_path, home: root.clone(), roots: vec![root.clone()], root: root.clone(), ..State::default() };
+    state.reload();
+    let mut rt = small_window(state);
+
+    let trash = rt.state.items.iter().position(|i| i.change.name == ".Trash").unwrap();
+    let victim = victim(&rt.state);
+    let buttons = |rt: &Runtime<State>, i: usize| {
+        let key = &rt.state.items[i].key;
+        ["show", "trash"].map(|b| rt.find(&format!("{key}/actions/{b}")).is_some())
+    };
+    assert_eq!((buttons(&rt, trash), buttons(&rt, victim)), ([true, false], [true, true]));
+    let key = rt.state.items[trash].key.clone();
+    right_click(&mut rt, &key);
+    assert!(rt.find("menu-copy").is_some() && rt.find("menu-trash").is_none());
+    rt.state.menu = None;
+    rt.state.trash(trash);
+    assert_eq!(rt.state.confirm, None, "it does not even ask");
+    redraw(&mut rt);
+
+    press(&mut rt, "page-files");
+    let row = row_of(&rt.state, "thrown");
+    assert!(rt.find(&format!("{row}/actions/show")).is_some() && rt.find(&format!("{row}/actions/trash")).is_none());
+
+    // "more", "again" and "thrown" are equal, but only the first two are there to keep.
+    press(&mut rt, "tab-copies");
+    press(&mut rt, "copies-find");
+    wait(&mut rt, |s| s.files.copies.is_some());
+    let copies = rt.state.files.copies.as_ref().unwrap();
+    assert!(copies.iter().all(|c| c.paths.len() == 2 && c.paths.iter().all(|p| !p.starts_with(root.join(".Trash")))));
+    std::fs::remove_dir_all(&dir).unwrap();
+}

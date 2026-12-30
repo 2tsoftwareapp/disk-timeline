@@ -64,15 +64,18 @@ fn target(s: &State, on: &On) -> Option<(PathBuf, String, u64)> {
 
 /// The groups of the menu, with a line between them. Empty for something that is no longer there.
 pub(crate) fn groups(s: &State, on: &On) -> Vec<Vec<Item>> {
-    if target(s, on).is_none() {
-        return Vec::new();
-    }
+    let Some((path, ..)) = target(s, on) else { return Vec::new() };
     let about = vec![Item::Open, Item::Reveal, Item::Copy];
-    match on {
+    let mut groups = match on {
         On::Dir(Some(_)) => vec![vec![Item::Inside, Item::History], about, vec![Item::LeaveOut, Item::Trash]],
         On::Dir(None) => vec![vec![Item::Inside], about],
         On::File(_) => vec![about, vec![Item::Trash]],
+    };
+    if s.in_trash(&path) {
+        groups.iter_mut().for_each(|g| g.retain(|item| *item != Item::Trash));
+        groups.retain(|g| !g.is_empty());
     }
+    groups
 }
 
 pub(crate) fn pick(s: &mut State, item: Item, tx: &mut Tx) {

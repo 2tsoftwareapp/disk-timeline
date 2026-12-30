@@ -94,7 +94,8 @@ pub fn open(path: &Path) -> std::result::Result<Connection, Box<dyn std::error::
          CREATE TABLE IF NOT EXISTS memory_days(day TEXT PRIMARY KEY, readings INTEGER NOT NULL, used INTEGER NOT NULL, peak INTEGER NOT NULL,
              total INTEGER NOT NULL, last INTEGER NOT NULL) WITHOUT ROWID;
          CREATE TABLE IF NOT EXISTS memory_apps(day TEXT NOT NULL, app TEXT NOT NULL, name TEXT NOT NULL, readings INTEGER NOT NULL,
-             bytes INTEGER NOT NULL, peak INTEGER NOT NULL, PRIMARY KEY(day, app)) WITHOUT ROWID;",
+             bytes INTEGER NOT NULL, peak INTEGER NOT NULL, PRIMARY KEY(day, app)) WITHOUT ROWID;
+         CREATE INDEX IF NOT EXISTS sizes_partial ON sizes(scan, dir) WHERE partial;",
     )?;
     // Databases made before these were recorded lack the columns, and their scans keep NULL there:
     // free space at scan time, the size from which files are listed, and the folders left out.
@@ -184,22 +185,23 @@ fn prune(db: &Connection, root: &str, now: i64) -> Result<()> {
     // Weekly scans are kept forever, so they lose their small directories. The bytes move into the
     // parent's own files, which keeps every total and every level adding up.
     // CROSS JOIN makes SQLite start from one directory's children, not from every row of the scan.
+    // The ones that could not be read stay, or a later scan that can read them would show them as growth.
     // Only the ones not folded yet, or each run would rewrite every weekly scan.
     let top = "SELECT id FROM dirs WHERE parent = 0";
     let old = format!(
         "SELECT id FROM scans WHERE root = ?1 AND taken < ?2 - 30 * 86400
-             AND EXISTS(SELECT 1 FROM sizes WHERE scan = scans.id AND total < {SMALL} AND dir NOT IN ({top}))"
+             AND EXISTS(SELECT 1 FROM sizes WHERE scan = scans.id AND total < {SMALL} AND NOT partial AND dir NOT IN ({top}))"
     );
     db.execute(
         &format!(
             "UPDATE sizes SET own = own + IFNULL((SELECT sum(c.total) FROM dirs d CROSS JOIN sizes c ON c.scan = sizes.scan AND c.dir = d.id
-                 WHERE d.parent = sizes.dir AND c.total < {SMALL}), 0)
-             WHERE scan IN ({old}) AND (total >= {SMALL} OR dir IN ({top}))"
+                 WHERE d.parent = sizes.dir AND c.total < {SMALL} AND NOT c.partial), 0)
+             WHERE scan IN ({old}) AND (total >= {SMALL} OR partial OR dir IN ({top}))"
         ),
         params![root, now],
     )?;
     let stripped = db.execute(
-        &format!("DELETE FROM sizes WHERE total < {SMALL} AND scan IN ({old}) AND dir NOT IN ({top})"),
+        &format!("DELETE FROM sizes WHERE total < {SMALL} AND NOT partial AND scan IN ({old}) AND dir NOT IN ({top})"),
         params![root, now],
     )?;
     if removed + stripped > 0 {
@@ -222,8 +224,12 @@ pub(crate) fn scans(db: &Connection, root: &str) -> Result<Vec<Scan>> {
 /// The scans of `root` with their levels worked out.
 pub(crate) fn levelled(db: &Connection, root: &str) -> Result<Vec<Scan>> {
     let mut scans = scans(db, root)?;
-    let ruled: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM scans WHERE root = ?1 AND ignored != '')", [root], |r| r.get(0))?;
-    if let (true, Some(top)) = (ruled, root_dir(db, root)?) {
+    let gaps: bool = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM scans WHERE root = ?1 AND (ignored != '' OR EXISTS(SELECT 1 FROM sizes WHERE scan = scans.id AND partial)))",
+        [root],
+        |r| r.get(0),
+    )?;
+    if let (true, Some(top)) = (gaps, root_dir(db, root)?) {
         let levels = rules::history(db, top, &scans)?;
         for (scan, level) in scans.iter_mut().zip(levels) {
             scan.level = level.unwrap_or(scan.total);

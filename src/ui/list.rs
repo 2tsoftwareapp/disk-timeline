@@ -160,7 +160,7 @@ pub(crate) fn line(s: &State, i: usize) -> El {
                 s.show(i);
             }
         }));
-        if dir.is_some() {
+        if dir.is_some() && !s.in_trash(&s.path(i)) {
             let trash = move |s: &mut State| {
                 if let Some(i) = s.index(dir) {
                     s.trash(i);

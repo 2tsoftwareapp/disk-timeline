@@ -160,6 +160,9 @@ impl State {
 
     /// The first press asks, the second moves the file to the trash.
     pub(crate) fn trash_file(&mut self, path: &Path) {
+        if self.in_trash(path) {
+            return;
+        }
         if self.files.confirm.as_deref() != Some(path) {
             self.files.confirm = Some(path.to_path_buf());
             return;
@@ -178,14 +181,15 @@ impl State {
     /// Looks for equal files among the large ones of the latest scan.
     pub(crate) fn find_copies(&mut self) {
         let Some(scan) = self.scans.last().filter(|s| s.detailed).map(|s| s.id) else { return };
-        let (db_path, root, waker) = (self.db_path.clone(), self.root.clone(), self.waker.clone());
+        let (db_path, root, home, waker) = (self.db_path.clone(), self.root.clone(), self.home.clone(), self.waker.clone());
         let (stop, done, total) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicU64::new(0)), Arc::new(AtomicU64::new(0)));
         let (halt, so_far, all) = (stop.clone(), done.clone(), total.clone());
         let answer = self.background(move || {
             let files = db::open(&db_path)
                 .and_then(|db| Ok(files::largest(&db, scan, None, usize::MAX >> 1)?))
                 .map_err(|e| e.to_string())?;
-            let paths = files.iter().map(|f| root.join(f.path())).collect();
+            // One in the trash is no copy to keep, so it must not make the last real one look spare.
+            let paths = files.iter().map(|f| root.join(f.path())).filter(|p| !crate::desktop::in_trash(p, &home)).collect();
             Ok(duplicates::find(paths, &halt, &mut |settled, of| {
                 so_far.store(settled, Ordering::Relaxed);
                 all.store(of, Ordering::Relaxed);

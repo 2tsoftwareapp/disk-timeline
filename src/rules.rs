@@ -1,5 +1,6 @@
-//! Folders that scans leave out, and what that means for comparing two scans.
+//! Folders that scans leave out or could not read, and what that means for comparing two scans.
 
+use crate::db::SMALL;
 use rusqlite::{Connection, OptionalExtension, Result, params};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -36,9 +37,41 @@ fn used(db: &Connection, scan: i64) -> Result<(String, Vec<PathBuf>)> {
     })
 }
 
-/// Without the paths that sit inside another one of them.
-fn outermost(paths: &[PathBuf]) -> Vec<PathBuf> {
-    paths.iter().filter(|p| !paths.iter().any(|q| q != *p && p.starts_with(q))).cloned().collect()
+/// The folders a scan could not look into, such as protected ones before it was given access.
+/// They stand in the database with next to nothing, which is not their size. One that could be
+/// listed, and only failed on a file that vanished meanwhile, is worth comparing.
+fn unread(db: &Connection, scan: i64) -> Result<HashSet<i64>> {
+    db.prepare_cached("SELECT dir FROM sizes WHERE scan = ?1 AND partial AND own = total AND total < ?2")?
+        .query_map([scan, SMALL], |r| r.get(0))?
+        .collect()
+}
+
+/// The directories from the root down to `dir`.
+fn way(db: &Connection, dir: i64) -> Result<Vec<i64>> {
+    let mut above = db.prepare_cached("SELECT parent FROM dirs WHERE id = ?1")?;
+    let (mut ids, mut at) = (Vec::new(), dir);
+    while at != 0 {
+        ids.push(at);
+        at = above.query_row([at], |r| r.get(0))?;
+    }
+    ids.reverse();
+    Ok(ids)
+}
+
+/// Without the directories that sit inside another one of them.
+fn outermost(ways: &[Vec<i64>]) -> Vec<&Vec<i64>> {
+    let ends: HashSet<i64> = ways.iter().filter_map(|w| w.last().copied()).collect();
+    ways.iter().filter(|w| w.split_last().is_some_and(|(_, above)| !above.iter().any(|id| ends.contains(id)))).collect()
+}
+
+/// What a scan has no size for: the folders its rules left out and the ones it could not read.
+fn missing(db: &Connection, scan: i64) -> Result<(HashSet<i64>, HashSet<i64>)> {
+    let (root, rules) = used(db, scan)?;
+    let mut ruled = HashSet::new();
+    for path in rules {
+        ruled.extend(dirs_to(db, &root, &path)?.and_then(|ids| ids.last().copied()));
+    }
+    Ok((ruled, unread(db, scan)?))
 }
 
 /// The directories from the root down to `path`. None if no kept scan has seen it.
@@ -61,8 +94,8 @@ pub fn total(db: &Connection, scan: i64, dir: i64) -> Result<Option<i64>> {
     db.query_row("SELECT total FROM sizes WHERE scan = ?1 AND dir = ?2", [scan, dir], |r| r.get(0)).optional()
 }
 
-/// What only one of two scans measured, because the rules changed in between. Taken out of both
-/// sides, so that ignoring a folder does not look like freeing it.
+/// What only one of two scans measured, because the rules or the access changed in between. Taken out
+/// of both sides, so that ignoring a folder does not look like freeing it, nor opening one like filling it.
 #[derive(Default)]
 pub struct LeftOut {
     pub dirs: HashSet<i64>,
@@ -72,15 +105,19 @@ pub struct LeftOut {
 
 impl LeftOut {
     pub fn between(db: &Connection, old: i64, new: i64) -> Result<LeftOut> {
-        let ((root, before), (_, after)) = (used(db, old)?, used(db, new)?);
-        let mut left = LeftOut::default();
-        if before == after {
-            return Ok(left);
+        let sides = [(old, missing(db, old)?), (new, missing(db, new)?)];
+        let mut ways = Vec::new();
+        for ((_, (ruled, unread)), (other, theirs)) in [(&sides[0], &sides[1]), (&sides[1], &sides[0])] {
+            for &dir in ruled.union(unread) {
+                // A folder that came or went in between is a change like any other, even if it could not be read.
+                let compared = ruled.contains(&dir) || total(db, *other, dir)?.is_some();
+                if compared && !theirs.0.contains(&dir) && !theirs.1.contains(&dir) {
+                    ways.push(way(db, dir)?);
+                }
+            }
         }
-        let one_side: Vec<PathBuf> =
-            before.iter().filter(|p| !after.contains(p)).chain(after.iter().filter(|p| !before.contains(p))).cloned().collect();
-        for path in outermost(&one_side) {
-            let Some(ids) = dirs_to(db, &root, &path)? else { continue };
+        let mut left = LeftOut::default();
+        for ids in outermost(&ways) {
             let Some((&dir, above)) = ids.split_last() else { continue };
             let gone = (total(db, old, dir)?.unwrap_or(0), total(db, new, dir)?.unwrap_or(0));
             left.dirs.insert(dir);
@@ -120,39 +157,23 @@ impl LeftOut {
 }
 
 /// The size of `dir` in each of `scans` (oldest first), counting only folders that all of them measured.
-/// None where the size is not known: the scan left the folder out, or is too old to still list small ones.
+/// None where the size is not known: the scan left the folder out or could not read it, or is too old
+/// to still list small ones.
 pub fn history(db: &Connection, dir: i64, scans: &[crate::db::Scan]) -> Result<Vec<Option<u64>>> {
-    let mut rules = Vec::new();
+    let mut gaps: Vec<HashSet<i64>> = Vec::with_capacity(scans.len());
     for scan in scans {
-        rules.push(used(db, scan.id)?);
+        let (ruled, unread) = missing(db, scan.id)?;
+        gaps.push(&ruled | &unread);
     }
-    let mut all: Vec<PathBuf> = rules.iter().flat_map(|r| r.1.iter().cloned()).collect();
-    all.sort();
-    all.dedup();
-    // Each ignored folder as the way down to it. `dir` is above some of them and may be inside one.
-    let mut inside: Vec<i64> = Vec::new();
-    let mut around: Vec<&PathBuf> = Vec::new();
-    let mut up = Vec::new();
-    let mut at = dir;
-    while at != 0 {
-        up.push(at);
-        at = db.query_row("SELECT parent FROM dirs WHERE id = ?1", [at], |r| r.get(0))?;
-    }
-    let root = rules.first().map(|r| r.0.clone()).unwrap_or_default();
-    let outer = outermost(&all);
-    for path in &all {
-        let Some(ids) = dirs_to(db, &root, path)? else { continue };
-        let Some((last, above)) = ids.split_last() else { continue };
-        if up.contains(last) {
-            around.push(path);
-        } else if above.contains(&dir) && outer.contains(path) {
-            inside.push(*last);
-        }
-    }
+    let all: HashSet<i64> = gaps.iter().flatten().copied().collect();
+    let mut below = all.into_iter().map(|id| way(db, id)).collect::<Result<Vec<_>>>()?;
+    below.retain(|ids| ids.contains(&dir) && ids.last() != Some(&dir));
+    let inside: Vec<i64> = outermost(&below).into_iter().filter_map(|ids| ids.last().copied()).collect();
+    let around = way(db, dir)?;
     let latest = scans.last().map_or(0, |s| s.taken);
     let mut sizes = Vec::with_capacity(scans.len());
-    for (scan, (_, used)) in scans.iter().zip(&rules) {
-        if around.iter().any(|p| used.contains(p)) {
+    for (scan, gaps) in scans.iter().zip(&gaps) {
+        if around.iter().any(|id| gaps.contains(id)) {
             sizes.push(None);
             continue;
         }
@@ -215,5 +236,71 @@ mod tests {
         let mb = |dir| history(&db, dir, &scans).unwrap().iter().map(|b| b.map(|b| b >> 20)).collect::<Vec<_>>();
         assert_eq!(mb(work), [Some(2), Some(14), Some(14), Some(14)]);
         assert_eq!(mb(cache), [Some(30), None, None, Some(30)]);
+    }
+
+    /// Someone scans first and gives the app access to protected folders afterwards.
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_that_could_not_be_read_is_neither_growth_nor_loss() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = Temp::new("unread");
+        let (root, db_path) = (t.0.join("root"), t.0.join("data/db.sqlite"));
+        let locked = root.join("locked");
+        let scan = |mode: u32| {
+            std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(mode)).unwrap();
+            record(&db_path, &root, &mut |_| {}).unwrap();
+        };
+        file(&locked.join("deep/big"), 30 << 20);
+        file(&root.join("work/keep"), 2 << 20);
+        scan(0o000);
+        file(&root.join("work/more"), 12 << 20);
+        scan(0o755);
+        scan(0o000);
+        scan(0o755);
+        file(&locked.join("deep/later"), 20 << 20);
+        scan(0o755);
+
+        let db = db::open(&db_path).unwrap();
+        let name = root.to_str().unwrap();
+        let scans = db::levelled(&db, name).unwrap();
+        let top = db::root_dir(&db, name).unwrap().unwrap();
+        // Opened, closed, closed at both ends, and readable at both ends.
+        for (old, new, grew, apart, hot_in) in
+            [(0, 1, 12, true, vec!["work"]), (1, 2, 0, true, vec![]), (0, 2, 12, false, vec!["work"]), (3, 4, 20, false, vec!["deep"])]
+        {
+            let (old, new) = (scans[old].id, scans[new].id);
+            let (a, b, left) = db::totals(&db, old, new).unwrap();
+            assert_eq!(((b as i64 - a as i64) >> 20, left), (grew, apart));
+            let rows = db::changes(&db, top, old, new).unwrap();
+            assert_eq!(rows.iter().any(|r| r.name == "locked"), !apart);
+            assert_eq!(rows.iter().map(|r| r.delta()).sum::<i64>() >> 20, grew, "the rows add up to the headline");
+            let hot = db::growth(&db, old, new, grew << 20).unwrap();
+            assert_eq!(hot.iter().map(|h| h.chain.last().unwrap().1.as_str()).collect::<Vec<_>>(), hot_in);
+            assert_eq!(files::grown(&db, old, new).unwrap().len(), usize::from(grew > 0));
+        }
+        let dir = db::changes(&db, top, scans[3].id, scans[4].id).unwrap().into_iter().find(|r| r.name == "locked").unwrap().dir.unwrap();
+        let deep = db::changes(&db, dir, scans[3].id, scans[4].id).unwrap().into_iter().find(|r| r.name == "deep").unwrap().dir.unwrap();
+        let mb = |dir| history(&db, dir, &scans).unwrap().iter().map(|b| b.map(|b| b >> 20)).collect::<Vec<_>>();
+        assert_eq!(mb(dir), [None, Some(30), None, Some(30), Some(50)]);
+        assert_eq!(mb(deep), [None, Some(30), None, Some(30), Some(50)]);
+        assert_eq!(scans.iter().map(|s| s.level >> 20).collect::<Vec<_>>(), [2, 14, 14, 14, 14]);
+    }
+
+    /// Weekly scans drop their small folders, and one that could not be read is always small.
+    #[test]
+    fn an_old_scan_remembers_what_it_could_not_read() {
+        use crate::scan::{Dir, Tree};
+        let t = Temp::new("unread-old");
+        let mut db = db::open(&t.0.join("data/db.sqlite")).unwrap();
+        let mut save = |day: i64, locked: u64, partial: bool| {
+            let dir = |parent, name: &str, own, total, partial| Dir { parent, name: name.into(), own, total, partial };
+            let dirs = vec![dir(0, "/r", 5 << 20, (5 << 20) + locked + 1000, partial), dir(0, "locked", locked, locked, partial), dir(0, "small", 1000, 1000, false)];
+            db::save(&mut db, &Tree { dirs, ..Tree::default() }, day * 86400, &[]).unwrap()
+        };
+        let old = save(20_000, 0, true);
+        let new = save(20_040, 30 << 20, false);
+        let (a, b, left) = db::totals(&db, old, new).unwrap();
+        assert_eq!((a, b, left), ((5 << 20) + 1000, (5 << 20) + 1000, true));
+        assert_eq!(total(&db, old, db::root_dir(&db, "/r").unwrap().unwrap()).unwrap(), Some((5 << 20) + 1000));
     }
 }

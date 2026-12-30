@@ -56,6 +56,11 @@ pub fn ask_disk_access() -> Result<(), String> {
     run(Command::new("/usr/bin/open").arg("x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")).map(drop)
 }
 
+/// True for the trash itself and what is in it, on any disk.
+pub fn in_trash(path: &Path, home: &Path) -> bool {
+    path.starts_with(home.join(".Trash")) || path.components().any(|c| c.as_os_str() == ".Trashes")
+}
+
 /// Everything `empty_trash` would delete, biggest first.
 pub fn trash_items(home: &Path) -> Result<Vec<TrashItem>, String> {
     let uid = std::fs::metadata(home).map_err(|e| format!("{}: {e}", home.display()))?.uid();

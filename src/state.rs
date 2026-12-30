@@ -208,6 +208,11 @@ impl State {
         &self.root
     }
 
+    /// Nothing there can be moved to the trash again.
+    pub(crate) fn in_trash(&self, path: &Path) -> bool {
+        crate::desktop::in_trash(path, &self.home)
+    }
+
     pub fn home(&self) -> &Path {
         &self.home
     }
@@ -708,6 +713,9 @@ impl State {
     /// The first press asks, the second moves the directory to the trash.
     pub(crate) fn trash(&mut self, i: usize) {
         let Some(id) = self.items.get(i).and_then(|item| item.change.dir) else { return };
+        if self.in_trash(&self.path(i)) {
+            return;
+        }
         if self.confirm != Some(id) {
             self.confirm = Some(id);
             return;

@@ -55,7 +55,7 @@ fn actions(s: &State, path: PathBuf, here: bool, deletable: bool) -> El {
     }
     let shown = path.clone();
     buttons = buttons.child(crate::widgets::reveal_icon("show", "Show in its folder", &icons::OPEN, shown));
-    if !deletable {
+    if !deletable || s.in_trash(&path) {
         return buttons;
     }
     let asked = s.files.confirm.as_ref() == Some(&path);
@@ -246,7 +246,7 @@ fn types(s: &State) -> El {
     let compared = s.types_compared();
     let words = match (compared, s.totals.2) {
         (false, _) if s.scans.len() > 1 => "The older scan did not record types, so there is no change to show.",
-        (_, true) => "The ignored folders changed between these scans, which also shows up as change here.",
+        (_, true) => "A folder that only one of these scans measured also shows up as change here.",
         _ => "Every file counts, small ones too.",
     };
     let mut names = vec![("Type", 0.0), ("Files", 84.0)];
