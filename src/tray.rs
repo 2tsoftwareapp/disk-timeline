@@ -1,6 +1,6 @@
 //! `disk-timeline tray`: a small resident icon that shows free space and opens the window.
 
-use crate::{actions, alerts, db};
+use crate::{actions, alerts, db, memory};
 use ksni::blocking::TrayMethods;
 use ksni::menu::{MenuItem, StandardItem};
 use ksni::Icon;
@@ -83,6 +83,9 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     // At login the panel may not be up yet; wait for it instead of failing.
     let handle = tray.assume_sni_available(true).spawn()?;
     loop {
+        if let Err(e) = memory::history::record(&db_path) {
+            eprintln!("disk-timeline: memory: {e}");
+        }
         std::thread::sleep(Duration::from_secs(60));
         let (status, low) = alerts::status(&db_path);
         let alive = handle.update(|t: &mut DiskTray| {

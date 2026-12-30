@@ -5,15 +5,21 @@
 use std::fs::File;
 use std::io::{Error, Result};
 use std::os::windows::ffi::OsStrExt;
-use std::os::windows::io::AsRawHandle;
+use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::{Path, PathBuf};
 use std::ptr::{null, null_mut};
-use windows_sys::Win32::Foundation::{ERROR_NO_MORE_FILES, RECT};
+use windows_sys::Win32::Foundation::{ERROR_NO_MORE_FILES, INVALID_HANDLE_VALUE, RECT};
 use windows_sys::Win32::Storage::FileSystem::{
     BY_HANDLE_FILE_INFORMATION, FILE_STANDARD_INFO, FileIdBothDirectoryInfo, FileStandardInfo, GetDiskFreeSpaceExW, GetDriveTypeW,
     GetFileInformationByHandle, GetFileInformationByHandleEx, GetLogicalDrives,
 };
 use windows_sys::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole};
+use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+    CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
+};
+use windows_sys::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS_EX};
+use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW};
 use windows_sys::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForSystem, SetProcessDpiAwarenessContext};
 use windows_sys::Win32::UI::Shell::{
     FO_DELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_SILENT, FOF_WANTNUKEWARNING, SHERB_NOCONFIRMATION, SHERB_NOPROGRESSUI,
@@ -144,4 +150,55 @@ pub fn attach_console() {
     // Fails where there is no terminal, and then nobody is there to read.
     // SAFETY: takes a number.
     unsafe { AttachConsole(ATTACH_PARENT_PROCESS) };
+}
+
+/// Free and total bytes of memory.
+pub fn memory() -> Result<(u64, u64)> {
+    let mut status = MEMORYSTATUSEX { dwLength: size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
+    // SAFETY: the struct says its own size and outlives the call.
+    check(unsafe { GlobalMemoryStatusEx(&mut status) })?;
+    Ok((status.ullAvailPhys, status.ullTotalPhys))
+}
+
+/// Every process: its number, the number of the one that started it, and the name of its program.
+pub fn processes() -> Result<Vec<(u32, u32, String)>> {
+    // SAFETY: takes numbers.
+    let raw = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
+    if raw == INVALID_HANDLE_VALUE {
+        return Err(Error::last_os_error());
+    }
+    // SAFETY: the handle is open and nobody else closes it.
+    let snapshot = unsafe { OwnedHandle::from_raw_handle(raw) };
+    let mut entry = PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+    let mut found = Vec::new();
+    // SAFETY: the handle is open, and the struct says its own size and outlives the calls.
+    let mut more = unsafe { Process32FirstW(snapshot.as_raw_handle(), &mut entry) };
+    while more != 0 {
+        let end = entry.szExeFile.iter().position(|&c| c == 0).unwrap_or(entry.szExeFile.len());
+        found.push((entry.th32ProcessID, entry.th32ParentProcessID, String::from_utf16_lossy(&entry.szExeFile[..end])));
+        // SAFETY: as above.
+        more = unsafe { Process32NextW(snapshot.as_raw_handle(), &mut entry) };
+    }
+    Ok(found)
+}
+
+/// The memory a process asked for itself, and its program's file where Windows tells it.
+pub fn process_memory(pid: u32) -> Result<(u64, Option<String>)> {
+    // SAFETY: takes numbers.
+    let raw = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+    if raw.is_null() {
+        return Err(Error::last_os_error());
+    }
+    // SAFETY: the handle is open and nobody else closes it.
+    let process = unsafe { OwnedHandle::from_raw_handle(raw) };
+    let mut counters = PROCESS_MEMORY_COUNTERS_EX::default();
+    // SAFETY: the handle is open. The size given is that of the longer struct, which starts like the one asked for.
+    check(unsafe {
+        K32GetProcessMemoryInfo(process.as_raw_handle(), (&raw mut counters).cast(), size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32)
+    })?;
+    let mut file = [0u16; 1024];
+    let mut length = file.len() as u32;
+    // SAFETY: the handle is open, and `length` is how much room `file` has.
+    let named = unsafe { QueryFullProcessImageNameW(process.as_raw_handle(), 0, file.as_mut_ptr(), &mut length) } != 0;
+    Ok((counters.PrivateUsage as u64, named.then(|| String::from_utf16_lossy(&file[..length as usize]))))
 }

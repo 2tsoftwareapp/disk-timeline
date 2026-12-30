@@ -2,7 +2,7 @@
 //! Finder treats a second process of one app as the app itself, and would bring that forward instead of the window.
 
 use crate::state::State;
-use crate::{actions, alerts, db, disk};
+use crate::{actions, alerts, db, disk, memory};
 use rune::login_item::{self, LoginItemOptions};
 use rune::{App, AppHandle, AppSpec, Tray, TrayEvent, TrayIcon, TrayItem, TraySpec};
 use std::fs::File;
@@ -219,6 +219,9 @@ fn follow(app: &AppHandle<State>) -> Result<(), String> {
                 }
                 told = true;
             }
+        }
+        if let Err(e) = memory::history::record(&db_path) {
+            eprintln!("disk-timeline: memory: {e}");
         }
         let (lines, low) = alerts::status(&db_path);
         let free = actions::disk_space(&disk::home()).map_or(String::new(), |(free, _)| format!("{} GB", free >> 30));

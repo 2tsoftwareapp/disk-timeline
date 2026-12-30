@@ -8,6 +8,7 @@ pub(crate) mod hero;
 pub(crate) mod history;
 pub(crate) mod list;
 pub(crate) mod map;
+pub(crate) mod memory;
 pub(crate) mod menu;
 pub(crate) mod overview;
 pub(crate) mod range;
@@ -32,6 +33,7 @@ use crate::ui::overview::overview;
 use crate::ui::settings::settings;
 use crate::ui::top::{notice, tabs};
 use crate::ui::map::map;
+use crate::ui::memory::memory_page;
 use crate::ui::menu::folder_menu;
 use crate::ui::range::range_dropdown;
 use crate::ui::trash::trash_panel;
@@ -74,7 +76,11 @@ fn page(s: &State, cx: &mut Cx<State>) -> El {
     // macOS draws the window's buttons over the page, in line with the row of pages. The inset is 0
     // in full screen and on other systems, where that row keeps the same distance as everything else.
     let top = if cx.titlebar_inset() > 0.0 { 6.0 } else { 16.0 };
-    let mut page = col().w_full().h_full().px(16.0).pt(top).pb(16.0).gap(12.0).fill(t.bg).child(tabs(s)).child(header(s));
+    let mut page = col().w_full().h_full().px(16.0).pt(top).pb(16.0).gap(12.0).fill(t.bg).child(tabs(s));
+    // Folders and scans have nothing to do with memory.
+    if s.page != Page::Memory || s.show_trash {
+        page = page.child(header(s));
+    }
     if let Some(error) = &s.error {
         page = page.child(entering(
             row().key("error").w_full().padding(10.0).radius(radius::MD).fill(danger().alpha(0.18))
@@ -85,7 +91,7 @@ fn page(s: &State, cx: &mut Cx<State>) -> El {
     // Until there is a comparison to show, what is left to set up comes first.
     let steps = if s.scans.len() < 2 && !s.show_trash && s.page == Page::Changes { steps(s) } else { Vec::new() };
     let guiding = steps.iter().any(|step| !step.done);
-    if s.blocked && !guiding {
+    if s.blocked && !guiding && s.page != Page::Memory {
         page = page.child(entering(
             row().key("blocked").w_full().padding(10.0).gap(12.0).center_y().radius(radius::MD).fill(t.card)
                 .child(col().grow(1.0).min_w(0.0).gap(2.0)
@@ -101,6 +107,7 @@ fn page(s: &State, cx: &mut Cx<State>) -> El {
     match s.page {
         Page::Files => return page.children(files_page(s)),
         Page::Overview => return page.child(overview(s)),
+        Page::Memory => return page.child(memory_page(s)),
         Page::Addon => return page.child(s.addon.as_ref().expect("addon page without an addon").view(s)),
         Page::Changes => {}
     }

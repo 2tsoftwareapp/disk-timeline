@@ -98,6 +98,9 @@ impl State {
         self.export_open = false;
         self.refresh();
         self.open_addon();
+        if page == Page::Memory {
+            self.read_memory();
+        }
     }
 
     /// Reads every watched folder's history, too slow for the frame that opens the page.

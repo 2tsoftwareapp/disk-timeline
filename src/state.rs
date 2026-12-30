@@ -1,6 +1,7 @@
 //! What the window knows and how input changes it.
 
 pub(crate) mod files;
+pub(crate) mod memory;
 pub(crate) mod overview;
 
 use rune::{Waker, Tx};
@@ -22,6 +23,7 @@ use crate::kinds::{self, Kind};
 use crate::rules;
 use crate::settings::Settings;
 use crate::state::files::Files;
+use crate::state::memory::Memory;
 use crate::state::overview::{Group, Notice, Overview, Point, Watched};
 use crate::theme::{GEIST, HAND, size};
 use crate::ui::chooser::Chooser;
@@ -45,6 +47,8 @@ pub(crate) enum Page {
     Files,
     /// Every watched folder at once.
     Overview,
+    /// Which apps hold the memory.
+    Memory,
     Addon,
 }
 
@@ -127,6 +131,7 @@ pub struct State {
     /// "Biggest growth" lists files instead of folders.
     pub(crate) hot_files: bool,
     pub(crate) files: Files,
+    pub(crate) memory: Memory,
     pub(crate) group: Group,
     pub(crate) history: Vec<Point>,
     pub(crate) watched: Vec<Watched>,
@@ -295,11 +300,14 @@ impl State {
         self.played = self.scans.get(self.old).zip(self.scans.get(self.new)).map(|(a, b)| (a.id, b.id));
         // A page chosen before the window was ready could not start its work.
         self.open_addon();
+        if self.page == Page::Memory {
+            self.read_memory();
+        }
     }
 
     /// Takes in whatever background work finished. True when the page has to be drawn again.
     pub(crate) fn poll(&mut self, tx: &mut Tx) -> bool {
-        let mut changed = self.poll_overview();
+        let mut changed = self.poll_overview() | self.poll_memory();
         self.with_addon(|addon, app| changed |= addon.poll(app));
         if !self.fonted {
             self.fonted = true;

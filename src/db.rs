@@ -90,7 +90,11 @@ pub fn open(path: &Path) -> std::result::Result<Connection, Box<dyn std::error::
          CREATE TABLE IF NOT EXISTS files(scan INTEGER NOT NULL, dir INTEGER NOT NULL, name TEXT NOT NULL, bytes INTEGER NOT NULL,
              mtime INTEGER NOT NULL, PRIMARY KEY(scan, dir, name)) WITHOUT ROWID;
          CREATE TABLE IF NOT EXISTS types(scan INTEGER NOT NULL, ext TEXT NOT NULL, bytes INTEGER NOT NULL, count INTEGER NOT NULL,
-             PRIMARY KEY(scan, ext)) WITHOUT ROWID;",
+             PRIMARY KEY(scan, ext)) WITHOUT ROWID;
+         CREATE TABLE IF NOT EXISTS memory_days(day TEXT PRIMARY KEY, readings INTEGER NOT NULL, used INTEGER NOT NULL, peak INTEGER NOT NULL,
+             total INTEGER NOT NULL, last INTEGER NOT NULL) WITHOUT ROWID;
+         CREATE TABLE IF NOT EXISTS memory_apps(day TEXT NOT NULL, app TEXT NOT NULL, name TEXT NOT NULL, readings INTEGER NOT NULL,
+             bytes INTEGER NOT NULL, peak INTEGER NOT NULL, PRIMARY KEY(day, app)) WITHOUT ROWID;",
     )?;
     // Databases made before these were recorded lack the columns, and their scans keep NULL there:
     // free space at scan time, the size from which files are listed, and the folders left out.

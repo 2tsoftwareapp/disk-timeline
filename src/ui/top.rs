@@ -9,7 +9,7 @@ use crate::theme::{entering, theme};
 use crate::widgets::{icon_button, quiet, revealing, segmented};
 
 pub(crate) fn tabs(s: &State) -> El {
-    let mut pages = vec![("page-changes", "Changes"), ("page-files", "Files"), ("page-overview", "Overview")];
+    let mut pages = vec![("page-changes", "Changes"), ("page-files", "Files"), ("page-overview", "Overview"), ("page-memory", "Memory")];
     if let Some(addon) = &s.addon {
         pages.push(("page-addon", addon.tab()));
     }
@@ -22,7 +22,7 @@ pub(crate) fn tabs(s: &State) -> El {
             96.0,
             (!s.show_trash).then_some(s.page as usize),
             &pages,
-            |s, i| s.set_page([Page::Changes, Page::Files, Page::Overview, Page::Addon][i]),
+            |s, i| s.set_page([Page::Changes, Page::Files, Page::Overview, Page::Memory, Page::Addon][i]),
         ))
         .child(side().justify_end().child(icon_button("settings", "Settings", &icons::SLIDERS, |s| s.settings_open = true)))
 }

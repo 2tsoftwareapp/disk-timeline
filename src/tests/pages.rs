@@ -51,11 +51,11 @@ fn tabs(rt: &Runtime<State>) -> Vec<String> {
 }
 
 #[test]
-fn the_free_edition_has_three_pages() {
+fn the_free_edition_has_four_pages() {
     let edition = Edition::default();
     assert_eq!(edition.title, "Disk Timeline");
     assert!(edition.addon.is_none());
-    assert_eq!(tabs(&small_window(State::default())), ["Changes", "Files", "Overview"]);
+    assert_eq!(tabs(&small_window(State::default())), ["Changes", "Files", "Overview", "Memory"]);
 }
 
 #[derive(Default)]
@@ -96,7 +96,7 @@ fn the_addon_gets_its_page_and_its_presses() {
         fonted: true,
         ..State::default()
     });
-    assert_eq!(tabs(&rt), ["Changes", "Files", "Overview", "Extra"]);
+    assert_eq!(tabs(&rt), ["Changes", "Files", "Overview", "Memory", "Extra"]);
     assert!(rt.find("extra-button").is_none());
     press(&mut rt, "page-addon");
     press(&mut rt, "extra-button");
@@ -271,4 +271,93 @@ fn long_names_push_nothing_out_of_the_window() {
         inside(&rt, key);
     }
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn memory_lists_the_largest_apps_and_what_they_gained() {
+    use crate::memory::{App, Process, Reading, Totals};
+    let app = |name: &str, bytes: u64| App {
+        id: name.into(),
+        name: name.into(),
+        path: None,
+        bytes,
+        processes: vec![Process { pid: 7, parent: 1, bytes, program: format!("{name} Helper") }],
+        started_by: Vec::new(),
+    };
+    let reading = |browser: u64| Reading {
+        totals: Totals { used: 6 << 30, total: 8 << 30, swapped: Some(1 << 30) },
+        apps: vec![app("Browser", browser), app("Editor", 60 << 20), app("Clock", 1 << 20)],
+    };
+    let mut state = State { page: Page::Memory, fonted: true, ..State::default() };
+    state.memory.take(reading(1 << 30));
+    state.memory.take(reading(3 << 30));
+    assert_eq!(state.memory.gained(&state.memory.apps[0]), 2 << 30);
+    assert_eq!(state.memory.gained(&state.memory.apps[1]), 0);
+    assert_eq!(state.memory.gained(&app("New", 5)), 5);
+
+    let mut rt = small_window(state);
+    assert!(rt.find("app-Browser").is_some() && rt.find("app-Editor").is_some());
+    assert!(rt.find("app-Clock").is_none() && rt.find("small-apps").is_some());
+    // The folders and the scan button belong to the disk.
+    assert!(rt.find("scan").is_none());
+
+    assert!(rt.find("processes").is_none());
+    rt.state.toggle_app("Browser");
+    redraw(&mut rt);
+    assert!(rt.find("processes").is_some());
+    press(&mut rt, "page-files");
+    assert!(rt.find("memory").is_none() && rt.find("scan").is_some());
+}
+
+#[test]
+fn opening_memory_reads_it_and_leaving_stops() {
+    let mut rt = small_window(State { fonted: true, ..State::default() });
+    press(&mut rt, "page-memory");
+    let wait = |s: &mut State| for _ in 0..1000 {
+        if s.poll_memory() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    };
+    wait(&mut rt.state);
+    assert_eq!(rt.state.error, None);
+    assert!(!rt.state.memory.apps.is_empty());
+    assert!(rt.state.memory.reading.is_some());
+
+    rt.state.read_memory();
+    rt.state.set_page(Page::Changes);
+    wait(&mut rt.state);
+    assert!(rt.state.memory.reading.is_none());
+}
+
+#[test]
+fn two_days_of_memory_are_compared() {
+    use crate::memory::history::tests::fill;
+    let dir = db::tests::Temp::new("memory-page");
+    let db_path = dir.0.join("db.sqlite");
+    fill(&db_path, 2, 0, 4 << 30, &[("Web", 1 << 30), ("Gone", 1 << 30)]);
+    fill(&db_path, 1, 0, 5 << 30, &[("Web", 2 << 30)]);
+    fill(&db_path, 0, 0, 6 << 30, &[("Web", 5 << 30), ("Small", 20 << 20)]);
+    let mut state = State { db_path, page: Page::Memory, fonted: true, ..State::default() };
+    state.memory.by_day = true;
+    let mut rt = small_window(state);
+    press(&mut rt, "memory-days");
+    let web = |s: &State| s.memory.compared.iter().find(|c| c.name == "Web").map(|c| (c.old >> 30, c.new >> 30));
+    // The last two days, until others are pressed.
+    assert_eq!(rt.state.memory.pair(), Some(("2026-12-28", "2026-12-29")));
+    assert_eq!(web(&rt.state), Some((2, 5)));
+    assert!(rt.find("compared-/Web.app").is_some() && rt.find("compared-/Small.app").is_none());
+
+    // Pressed the wrong way round.
+    press(&mut rt, "day-2026-12-29");
+    assert_eq!(rt.state.memory.pair(), Some(("2026-12-29", "2026-12-29")));
+    press(&mut rt, "day-2026-12-27");
+    assert_eq!(rt.state.memory.pair(), Some(("2026-12-27", "2026-12-29")));
+    assert_eq!(web(&rt.state), Some((1, 5)));
+    // An app that no longer runs is still worth a row.
+    assert!(rt.find("compared-/Gone.app").is_some());
+    assert_eq!(rt.state.error, None);
+
+    press(&mut rt, "memory-now");
+    assert!(rt.find("memory-by-day").is_none() && rt.state.memory.reading.is_some());
 }

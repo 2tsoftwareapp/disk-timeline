@@ -40,6 +40,7 @@ The banner is an illustration. The screenshots show the app on a made-up home fo
 | 📉 **History** | The size of any folder over time, by day, week or month |
 | 🗄️ **Files** | The largest files, those not modified for 3, 6 or 12 months, the space each file type takes, and files with the same content |
 | 🧭 **Overview** | Every watched folder on one page, and folders that grew far more than they usually do, after 14 days of scans |
+| 🧠 **Memory** | Which apps use the most RAM, each with its helpers, how much they gained since you opened the page, and how any two days compare |
 | 💾 **Export** | Save a comparison as an HTML report, CSV or JSON |
 | 🟦 **Treemap** | Folders sized by what they hold now, marked ▲ or ▼ when they changed |
 | 📂 **Several folders** | Home plus any folder you add |
@@ -58,6 +59,7 @@ flowchart LR
     B["Scan now button"] --> S
     S --> D[("SQLite history")]
     D --> U["Changes · Files · Overview"]
+    R["Running apps"] --> M["Memory"]
     S -.-> N["Desktop notification"]
 ```
 
@@ -157,10 +159,11 @@ Pull, then build again the same way. On macOS and Windows, quit the app first, f
 | Path | What is in it |
 |---|---|
 | `src/state.rs`, `src/state/` | What the window knows and how input changes it |
-| `src/ui/` | The pages: changes, files, overview, settings, trash |
+| `src/ui/` | The pages: changes, files, overview, memory, settings, trash |
 | `src/theme.rs`, `src/widgets.rs` | Colours, fonts, pen strokes and shared controls |
 | `src/scan.rs`, `src/disk/`, `src/db.rs` | Walking the disk, what each system says about a file, and keeping history |
 | `src/files.rs`, `src/insights.rs`, `src/duplicates.rs` | Comparing files and types, unusual growth, equal files |
+| `src/memory/` | What each system says about running programs, and which app they belong to |
 | `src/rules.rs`, `src/settings.rs`, `src/export.rs` | Ignored folders, alert limits, saved reports |
 | `src/actions.rs`, `src/desktop/` | The desktop tools the app calls, per platform |
 | `src/alerts.rs`, `src/tray.rs`, `src/menu_bar.rs` | Scheduled scan, notifications, and the icon in the panel, the menu bar or the notification area |
@@ -183,6 +186,7 @@ In the window:
 - **Changes** compares two scans. Pick the days at the top, press a folder to go into it, and switch between List, Treemap, Biggest growth and History. The button at the end of that row saves the comparison in your Downloads folder.
 - **Files** lists the largest files, the space per file type, and duplicates. The search for duplicates reads file contents, so it runs only when you press it. The last copy of a file cannot be deleted from there.
 - **Overview** shows every watched folder, and the ones that gained over 1 GB in a day when they usually do not.
+- **Memory** shows which apps use the most RAM right now, largest first. Press one to see its processes. It reads again every 10 seconds while the page is open. **Days** compares two days: press one, then another. Readings are saved every 10 minutes while the icon is in the menu bar or tray, or the page is open.
 - **Settings**, top right, holds the alert limits and the folders left out of scans.
 
 The first comparison needs two scans, the forecast 7 days of scans, and unusual growth 14.
@@ -202,6 +206,8 @@ Old scans are thinned out:
 - Today: every scan.
 - Last 30 days: the last scan of each day.
 - Older: the last scan of each week, with folders under 1 MB folded into their parent.
+
+Memory is kept for a year, as one average and one peak a day for each app over 10 MB.
 
 A scan of 32,000 folders, with 7,700 files of 1 MB or more, added 1.2 MB to the history.
 
