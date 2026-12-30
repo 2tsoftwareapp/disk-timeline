@@ -7,7 +7,7 @@ picture=$(realpath -m "$2")
 export DEBIAN_FRONTEND=noninteractive
 
 apt-get update -qq
-apt-get install -y -qq --no-install-recommends systemd xvfb xauth x11-utils imagemagick > /dev/null
+apt-get install -y -qq --no-install-recommends systemd dbus xvfb xauth x11-utils imagemagick > /dev/null
 apt-get install -y -qq "$deb" > /dev/null
 test -L /etc/systemd/user/timers.target.wants/disk-timeline.timer
 grep -q '^Exec=/usr/bin/disk-timeline$' /usr/share/applications/disk-timeline.desktop
@@ -20,9 +20,11 @@ disk-timeline scan
 head -c 50M /dev/urandom > "$HOME/Videos/two"
 disk-timeline scan
 disk-timeline export --format csv | grep -q Videos
+# The window lists the trash when it opens, which needs gvfs and a session bus.
+dbus-run-session -- gio trash --list
 
 mkdir -p "$(dirname "$picture")"
-xvfb-run -a -s "-screen 0 960x760x24" bash -c '
+dbus-run-session -- xvfb-run -a -s "-screen 0 960x760x24" bash -c '
     disk-timeline > /tmp/window.log 2>&1 & window=$!
     sleep 20
     import -window root "$0"

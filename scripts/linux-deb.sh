@@ -33,8 +33,8 @@ Version: $version
 Architecture: amd64
 Maintainer: 2T Software <87919564+2tsoftwareapp@users.noreply.github.com>
 Installed-Size: $(du -sk "$work/usr" | cut -f1)
-Depends: libc6 (>= 2.35), libglib2.0-bin, xdg-utils, libnotify-bin, libvulkan1, mesa-vulkan-drivers | vulkan-icd, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libx11-6, libxcb1, libfontconfig1
-Recommends: gvfs, systemd
+Depends: libc6 (>= 2.35), libglib2.0-bin, gvfs, xdg-utils, libnotify-bin, libvulkan1, mesa-vulkan-drivers | vulkan-icd, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libx11-6, libxcb1, libfontconfig1
+Recommends: systemd
 Section: utils
 Priority: optional
 Homepage: https://2tsoftwareapp.github.io/disk-timeline/
