@@ -141,6 +141,50 @@ fn set(switch: &str, on: bool) -> Result<(), String> {
     }
 }
 
+/// Mends the agents that are on but that macOS refuses to start.
+/// It ties an agent to the signature the app had when it was turned on, so after an update signed another way
+/// the switch still shows on and nothing runs. Turning it off and on keeps the old tie. Starting the refused
+/// agent makes macOS drop that, and only then does turning it on again take the new signature.
+#[cfg(target_os = "macos")]
+fn mend_agents() -> Result<(), String> {
+    let moment = || std::thread::sleep(Duration::from_secs(2));
+    for name in [DAILY_SCAN, AT_LOGIN] {
+        if !is_on(name) || !is_refused(&launchctl("print", name)?) {
+            continue;
+        }
+        launchctl("kickstart", name)?;
+        moment();
+        set(name, false)?;
+        if set(name, true).is_err() {
+            // The system may still be letting go of the old one.
+            moment();
+            set(name, true)?;
+        }
+        moment();
+        if is_refused(&launchctl("print", name)?) {
+            return Err(format!("macOS does not start {name}"));
+        }
+    }
+    Ok(())
+}
+
+/// What launchctl says about an agent. Empty when it does not know it.
+#[cfg(target_os = "macos")]
+fn launchctl(verb: &str, plist: &str) -> Result<String, String> {
+    use std::os::unix::fs::MetadataExt;
+    let user = disk::home().metadata().map_err(|e| e.to_string())?.uid();
+    let target = format!("gui/{user}/{}", plist.trim_end_matches(".plist"));
+    let out = std::process::Command::new("/bin/launchctl").args([verb, &target]).output().map_err(|e| e.to_string())?;
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// Whether the last start failed because the app's signature is not the one the agent is tied to.
+#[cfg(target_os = "macos")]
+fn is_refused(job: &str) -> bool {
+    let has = |key: &str, value: &str| job.lines().any(|l| l.trim().strip_prefix(key).is_some_and(|rest| rest.contains(value)));
+    has("job state = ", "spawn failed") && has("properties = ", "needs LWCR update")
+}
+
 /// Creates the icon and keeps it up to date until the app quits.
 fn follow(app: &AppHandle<State>) -> Result<(), String> {
     let (wake, woken) = channel();
@@ -161,7 +205,21 @@ fn follow(app: &AppHandle<State>) -> Result<(), String> {
     });
     let tray = made.recv().map_err(|e| e.to_string())?.map_err(|e| format!("{e:?}"))?;
     let db_path = db::default_path();
+    #[cfg(target_os = "macos")]
+    let (mut looked, mut told) = (None::<std::time::Instant>, false);
     loop {
+        // The daily scan asks every hour, so a refusal shows up at any time.
+        #[cfg(target_os = "macos")]
+        if looked.is_none_or(|at| at.elapsed() > Duration::from_secs(600)) {
+            looked = Some(std::time::Instant::now());
+            if let Err(e) = mend_agents() {
+                eprintln!("disk-timeline: agents: {e}");
+                if !told && let Err(e) = actions::notify("Check \"Scan every day\" in the menu bar", &e) {
+                    eprintln!("disk-timeline: {e}");
+                }
+                told = true;
+            }
+        }
         let (lines, low) = alerts::status(&db_path);
         let free = actions::disk_space(&disk::home()).map_or(String::new(), |(free, _)| format!("{} GB", free >> 30));
         let agents = [DAILY_SCAN, AT_LOGIN].map(is_on);
@@ -277,6 +335,17 @@ mod tests {
         };
         assert_eq!(find(menu(&[], None, [false; 2])), Some(("Scan now".into(), true)));
         assert_eq!(find(menu(&[], Some("Scanning 42%"), [false; 2])), Some(("Scanning 42%".into(), false)));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn only_a_refused_agent_is_mended() {
+        let job = |state: &str, properties: &str| format!("x = {{\n\tstate = not running\n\tjob state = {state}\n\tproperties = {properties}\n}}");
+        assert!(is_refused(&job("spawn failed", "runatload | needs LWCR update | has LWCR")));
+        assert!(!is_refused(&job("exited", "runatload | has LWCR")));
+        // Failed for another reason, which turning it on again would not help.
+        assert!(!is_refused(&job("spawn failed", "runatload | has LWCR")));
+        assert!(!is_refused(""));
     }
 
     #[cfg(windows)]
