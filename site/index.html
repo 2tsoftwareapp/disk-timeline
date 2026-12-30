@@ -70,8 +70,10 @@ dd{margin:6px 0 0;color:var(--soft);max-width:34em}
 .os button:hover{background:#084f40}
 .os [aria-pressed=true],.os [aria-pressed=true]:hover{background:#fff;color:#0a5f4d}
 .steps{display:grid;gap:30px;min-width:0}
-.steps+.steps{margin-top:48px}
-.steps[hidden],.os[hidden]{display:none}
+.steps:not([hidden])+.steps{margin-top:48px}
+.steps[hidden],.os[hidden],.edition[hidden]{display:none}
+.edition>h3{margin-bottom:24px;font-size:26px}
+.edition:not([hidden])+.edition{margin-top:72px}
 .step{min-width:0}
 .get{display:inline-block;padding:14px 22px;border-radius:6px;background:#fff;color:#073f33;font-weight:600;text-decoration:none}
 .needs a{color:inherit}
@@ -80,7 +82,7 @@ dd{margin:6px 0 0;color:var(--soft);max-width:34em}
 .step header button:hover{background:#084f40}
 .step pre{margin-top:10px;padding:18px;border-radius:6px;background:#073f33;overflow-x:auto;font:14px/1.7 ui-monospace,SFMono-Regular,Menlo,monospace}
 .step p{margin-top:6px;max-width:38em}
-.needs{font-size:15px}
+.needs{margin-top:24px;font-size:15px}
 
 footer{display:grid;grid-template-columns:6fr 3fr 2fr;gap:var(--gap);padding-top:var(--gap)}
 footer a,footer p{min-height:150px;padding:16px var(--pad);border-radius:6px 6px 0 0;background:var(--c);color:#fff;font-weight:600;font-size:clamp(18px,1.8vw,26px);letter-spacing:-.02em;text-decoration:none}
@@ -104,10 +106,10 @@ footer a:focus-visible{outline-color:#fff;outline-offset:-6px}
 <main>
 <div class="hero">
   <div class="copy">
-    <nav class="top" aria-label="Page"><b><img src="assets/icons/disk-timeline.png" alt="">Disk Timeline</b><a href="#views">Views</a><a href="#install">Install</a><a href="#questions">FAQ</a></nav>
+    <nav class="top" aria-label="Page"><b><img src="assets/icons/disk-timeline.png" alt="">Disk Timeline</b><a href="#views">Views</a><a href="#install">Install</a><a href="#pro">Pro</a><a href="#questions">FAQ</a></nav>
     <div class="say">
       <h1>See which folder is eating your disk.</h1>
-      <p>Disk Timeline records folder sizes and compares any two scans. For Mac, Windows and Linux, open source, and nothing leaves your machine.</p>
+      <p>Disk Timeline records folder sizes and compares any two scans. For Mac, Windows and Linux, free and open source, and nothing leaves your machine.</p>
       <a class="go" href="#install">Download for Mac, Windows or Linux</a>
     </div>
     <p class="read" id="read" aria-live="polite">Since 1 Dec, this example disk gained 98 GB. Videos grew most, by 52 GB.</p>
@@ -147,10 +149,14 @@ footer a:focus-visible{outline-color:#fff;outline-offset:-6px}
 <section class="split install" id="install">
   <div class="lead">
     <h2>Download and open.</h2>
-    <p>Version 1.0. Nothing to build.</p>
-    <div class="os" role="group" aria-label="Your system" hidden><button type="button" data-os="mac">Mac</button><button type="button" data-os="windows">Windows</button><button type="button" data-os="linux">Linux</button></div>
+    <p id="about-free">Free shows what grew, and which apps use your memory. Open source, for Mac, Windows and Linux.</p>
+    <p id="about-pro">Pro is Free plus the Clean up page. It finds the folders your tools can make again, such as build output and downloaded packages, and moves the ones you pick to the Trash.</p>
+    <div class="os" id="editions" role="group" aria-label="Edition" hidden><button type="button" data-edition="free">Free</button><button type="button" data-edition="pro">Pro</button></div>
+    <div class="os" id="systems" role="group" aria-label="Your system" hidden><button type="button" data-os="mac">Mac</button><button type="button" data-os="windows">Windows</button><button type="button" data-os="linux">Linux</button></div>
   </div>
   <div>
+    <div class="edition" id="free">
+    <h3>Free</h3>
     <div class="steps" id="mac">
       <h3>Mac</h3>
       <div class="step"><a class="get" href="https://github.com/2tsoftwareapp/disk-timeline/releases/latest/download/Disk-Timeline-macOS.dmg">Download for Mac (.dmg)</a><p>macOS 15 or later, Apple or Intel chip.</p></div>
@@ -171,6 +177,25 @@ footer a:focus-visible{outline-color:#fff;outline-offset:-6px}
       <div class="step"><header><span>2. Log out and in</span></header><p>That starts the daily scan and the tray icon. GNOME needs the AppIndicator extension to show the icon.</p></div>
     </div>
     <p class="needs"><a href="https://github.com/2tsoftwareapp/disk-timeline/releases/latest">All files and checksums</a> · <a href="https://github.com/2tsoftwareapp/disk-timeline#build-from-source">Build from source</a></p>
+    </div>
+    <div class="edition" id="pro">
+    <h3>Pro</h3>
+    <div class="steps" id="pro-mac">
+      <h3>Mac</h3>
+      <div class="step"><a class="get" href="https://buy.polar.sh/polar_cl_1nzzxbkv8fIpWV95NTK1r3vS9P6YrhbU91E2B2nagFJ">Buy Pro for Mac, $9</a><p>macOS 15 or later, Apple or Intel chip. Pay once, use it on all your computers, with no time limit.</p></div>
+      <div class="step"><header><span>1. Install</span></header><p>Quit Disk Timeline if it is open. Open the file you downloaded and drag the app to Applications. It takes the place of Free and keeps your scans. Pro is signed and checked by Apple, so it opens without a detour through System Settings.</p></div>
+      <div class="step"><header><span>2. Full Disk Access</span></header><p>Press “Open Settings” in the app and turn on Disk Timeline, then quit and reopen it. Do this even if you had allowed Free.</p></div>
+      <div class="step"><header><span>3. Clean up</span></header><p>Press “Scan now”, then open “Clean up”. Pick folders and move them to the Trash. The space is free once you empty it.</p></div>
+    </div>
+    <div class="steps" id="pro-windows">
+      <h3>Windows</h3>
+      <div class="step"><p>Pro is not available for Windows yet. Free is, with everything except the Clean up page.</p></div>
+    </div>
+    <div class="steps" id="pro-linux">
+      <h3>Linux</h3>
+      <div class="step"><p>Pro is not available for Linux. Free is, with everything except the Clean up page.</p></div>
+    </div>
+    </div>
   </div>
 </section>
 
@@ -178,6 +203,7 @@ footer a:focus-visible{outline-color:#fff;outline-offset:-6px}
   <h2>Questions</h2>
   <dl>
     <div><dt>Does it send anything over the network?</dt><dd>No. The history is a SQLite file in ~/.local/share/disk-timeline.</dd></div>
+    <div><dt>What does Pro add?</dt><dd>The Clean up page, on a Mac. It asks before it moves anything, and only moves folders to the Trash. Everything else is in Free.</dd></div>
     <div><dt>Which systems does it run on?</dt><dd>macOS 15 or later, Windows 10 version 1809 or later, and Linux.</dd></div>
     <div><dt>When do I see the first comparison?</dt><dd>After two scans. Press “Scan now” twice, or wait for the daily scan.</dd></div>
     <div><dt>Will the daily scan slow my machine down?</dt><dd>It runs at low CPU and disk priority, and never reads what is inside your files. On Linux, memory is also capped at 1 GB.</dd></div>
@@ -190,7 +216,7 @@ footer a:focus-visible{outline-color:#fff;outline-offset:-6px}
 <footer>
   <a style="--c:var(--violet)" href="https://github.com/2tsoftwareapp/disk-timeline">Source code on GitHub</a>
   <a style="--c:var(--green)" href="https://github.com/2tsoftwareapp/disk-timeline/blob/main/PLAN.md">What is built and what is next</a>
-  <p style="--c:var(--brick)">MIT license</p>
+  <p style="--c:var(--brick)">Free is MIT licensed</p>
 </footer>
 
 <script>
@@ -257,20 +283,35 @@ else {
   step(0);
 }
 
-const systems = [...document.querySelectorAll('.os button')];
+const press = (group, key, value) => {
+  for (const button of group.querySelectorAll('button')) button.setAttribute('aria-pressed', button.dataset[key] === value);
+  group.hidden = false;
+};
 const showSystem = (os) => {
-  for (const button of systems) {
-    button.setAttribute('aria-pressed', button.dataset.os === os);
-    const steps = document.getElementById(button.dataset.os);
-    steps.hidden = button.dataset.os !== os;
+  press(document.getElementById('systems'), 'os', os);
+  for (const steps of document.querySelectorAll('.steps')) {
+    steps.hidden = steps.id.replace('pro-', '') !== os;
     // The switch already names the system.
     steps.querySelector('h3').hidden = true;
   }
 };
-for (const button of systems) button.addEventListener('click', () => showSystem(button.dataset.os));
-document.querySelector('.os').hidden = false;
+const showEdition = (edition) => {
+  press(document.getElementById('editions'), 'edition', edition);
+  for (const name of ['free', 'pro']) {
+    const box = document.getElementById(name);
+    box.hidden = document.getElementById(`about-${name}`).hidden = name !== edition;
+    box.querySelector('h3').hidden = true;
+  }
+};
+for (const button of document.querySelectorAll('[data-os]')) button.addEventListener('click', () => showSystem(button.dataset.os));
+for (const button of document.querySelectorAll('[data-edition]')) button.addEventListener('click', () => showEdition(button.dataset.edition));
+// A link to #pro opens on Pro.
+const named = () => { if (['#free', '#pro'].includes(location.hash)) { showEdition(location.hash.slice(1)); document.getElementById('install').scrollIntoView(); } };
+showEdition('free');
+addEventListener('hashchange', named);
 const agent = navigator.userAgent;
 showSystem(/Windows/.test(agent) ? 'windows' : /Linux|X11/.test(agent) && !/Android/.test(agent) ? 'linux' : 'mac');
+named();
 for (const button of document.querySelectorAll('.step button')) button.addEventListener('click', async () => {
   await navigator.clipboard.writeText(button.closest('.step').querySelector('pre').textContent);
   button.textContent = 'Copied';
