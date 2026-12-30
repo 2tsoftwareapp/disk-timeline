@@ -73,6 +73,8 @@ dd{margin:6px 0 0;color:var(--soft);max-width:34em}
 .steps+.steps{margin-top:48px}
 .steps[hidden],.os[hidden]{display:none}
 .step{min-width:0}
+.get{display:inline-block;padding:14px 22px;border-radius:6px;background:#fff;color:#073f33;font-weight:600;text-decoration:none}
+.needs a{color:inherit}
 .step header{display:flex;justify-content:space-between;align-items:center;gap:16px;font-weight:600}
 .step header button{padding:6px 12px;border-radius:6px;background:#0a5f4d;font-size:14px}
 .step header button:hover{background:#084f40}
@@ -106,7 +108,7 @@ footer a:focus-visible{outline-color:#fff;outline-offset:-6px}
     <div class="say">
       <h1>See which folder is eating your disk.</h1>
       <p>Disk Timeline records folder sizes and compares any two scans. For Mac, Windows and Linux, open source, and nothing leaves your machine.</p>
-      <a class="go" href="#install">Install for Mac, Windows or Linux</a>
+      <a class="go" href="#install">Download for Mac, Windows or Linux</a>
     </div>
     <p class="read" id="read" aria-live="polite">Since 1 Dec, this example disk gained 98 GB. Videos grew most, by 52 GB.</p>
     <div class="scans" id="scans" role="group" aria-label="Scans of an example disk"></div>
@@ -144,48 +146,31 @@ footer a:focus-visible{outline-color:#fff;outline-offset:-6px}
 
 <section class="split install" id="install">
   <div class="lead">
-    <h2>Build it once.</h2>
-    <p>There is no ready-made download yet. A few commands build the app from source.</p>
+    <h2>Download and open.</h2>
+    <p>Version 1.0. Nothing to build.</p>
     <div class="os" role="group" aria-label="Your system" hidden><button type="button" data-os="mac">Mac</button><button type="button" data-os="windows">Windows</button><button type="button" data-os="linux">Linux</button></div>
   </div>
   <div>
     <div class="steps" id="mac">
       <h3>Mac</h3>
-      <div class="step"><header><span>1. App (macOS 15 or later, Xcode command line tools and a recent stable Rust)</span><button type="button">Copy</button></header><pre>git clone https://github.com/2tsoftwareapp/disk-timeline.git
-cd disk-timeline
-scripts/macos-app.sh
-open ~/Applications/"Disk Timeline.app"</pre></div>
-      <div class="step"><header><span>2. Full Disk Access</span></header><p>Press “Open Settings” in the app and turn on Disk Timeline, then quit and reopen it. After a rebuild you may need to allow it again.</p></div>
+      <div class="step"><a class="get" href="https://github.com/2tsoftwareapp/disk-timeline/releases/latest/download/Disk-Timeline-macOS.dmg">Download for Mac (.dmg)</a><p>macOS 15 or later, Apple or Intel chip.</p></div>
+      <div class="step"><header><span>1. Install</span></header><p>Open the file and drag Disk Timeline to Applications. The app is not signed, so the first time macOS blocks it: go to System Settings, Privacy &amp; Security, and press “Open Anyway”.</p></div>
+      <div class="step"><header><span>2. Full Disk Access</span></header><p>Press “Open Settings” in the app and turn on Disk Timeline, then quit and reopen it. After an update you may need to allow it again.</p></div>
       <div class="step"><header><span>3. Daily scan and menu bar</span></header><p>Click the bars in the menu bar. Turn on “Scan every day”, and “Show in menu bar at login” if you want the icon there after a restart.</p></div>
     </div>
     <div class="steps" id="windows">
       <h3>Windows</h3>
-      <div class="step"><header><span>1. Setup (Windows 10 1809 or later, Visual Studio C++ build tools, Inno Setup 6 and a recent stable Rust)</span><button type="button">Copy</button></header><pre>git clone https://github.com/2tsoftwareapp/disk-timeline.git
-cd disk-timeline
-cargo build --release --locked
-&amp; "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" scripts\windows-setup.iss
-target\Disk-Timeline-Setup.exe</pre></div>
-      <div class="step"><header><span>2. Install</span></header><p>The setup needs no administrator rights. It is not signed, so Windows may warn about it.</p></div>
-      <div class="step"><header><span>3. Daily scan and icon</span></header><p>Open the menu of the icon in the notification area with the right mouse button. Turn on “Scan every day”, and “Start with Windows” if you want the icon there after a restart.</p></div>
+      <div class="step"><a class="get" href="https://github.com/2tsoftwareapp/disk-timeline/releases/latest/download/Disk-Timeline-Setup.exe">Download for Windows (.exe)</a><p>Windows 10 version 1809 or later, 64-bit.</p></div>
+      <div class="step"><header><span>1. Install</span></header><p>Run the setup. It needs no administrator rights. It is not signed, so if Windows warns, choose “More info”, then “Run anyway”.</p></div>
+      <div class="step"><header><span>2. Daily scan and icon</span></header><p>Open the menu of the icon in the notification area with the right mouse button. Turn on “Scan every day”, and “Start with Windows” if you want the icon there after a restart.</p></div>
     </div>
     <div class="steps" id="linux">
       <h3>Linux</h3>
-      <div class="step"><header><span>1. App (needs a recent stable Rust)</span><button type="button">Copy</button></header><pre>git clone https://github.com/2tsoftwareapp/disk-timeline.git
-cd disk-timeline
-cargo build --release
-install -Dm755 target/release/disk-timeline ~/.local/bin/disk-timeline</pre></div>
-      <div class="step"><header><span>2. Daily scan</span><button type="button">Copy</button></header><pre>mkdir -p ~/.config/systemd/user
-cp systemd/disk-timeline.{service,timer} ~/.config/systemd/user/
-systemctl --user daemon-reload
-systemctl --user enable --now disk-timeline.timer</pre></div>
-      <div class="step"><header><span>3. Launcher and icon</span><button type="button">Copy</button></header><pre>install -Dm644 assets/icons/disk-timeline.png ~/.local/share/icons/hicolor/256x256/apps/disk-timeline.png
-gtk-update-icon-cache -f -t ~/.local/share/icons/hicolor
-mkdir -p ~/.local/share/applications
-sed "s|@HOME@|$HOME|" assets/disk-timeline.desktop > ~/.local/share/applications/disk-timeline.desktop</pre></div>
-      <div class="step"><header><span>4. Tray icon at login (GNOME needs the AppIndicator extension)</span><button type="button">Copy</button></header><pre>mkdir -p ~/.config/autostart
-sed "s|@HOME@|$HOME|" assets/disk-timeline-tray.desktop > ~/.config/autostart/disk-timeline-tray.desktop</pre></div>
-      <p class="needs">At run time it calls gio, xdg-open, notify-send, du and df.</p>
+      <div class="step"><a class="get" href="https://github.com/2tsoftwareapp/disk-timeline/releases/latest/download/disk-timeline-linux-amd64.deb">Download for Linux (.deb)</a><p>Ubuntu 22.04 or later, Debian 12 or later, 64-bit Intel or AMD.</p></div>
+      <div class="step"><header><span>1. Install, from the folder you downloaded to</span><button type="button">Copy</button></header><pre>sudo apt install ./disk-timeline-linux-amd64.deb</pre></div>
+      <div class="step"><header><span>2. Log out and in</span></header><p>That starts the daily scan and the tray icon. GNOME needs the AppIndicator extension to show the icon.</p></div>
     </div>
+    <p class="needs"><a href="https://github.com/2tsoftwareapp/disk-timeline/releases/latest">All files and checksums</a> · <a href="https://github.com/2tsoftwareapp/disk-timeline#build-from-source">Build from source</a></p>
   </div>
 </section>
 
