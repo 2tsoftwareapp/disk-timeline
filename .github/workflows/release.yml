@@ -1,0 +1,132 @@
+name: Release
+
+# A tag publishes. Running it by hand only builds and checks the three installers.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    # The oldest runner, so the program also starts on older systems.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: System libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libxkbcommon-dev libwayland-dev
+      - run: rustup toolchain install stable --profile minimal
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --locked
+      - run: scripts/linux-deb.sh
+      - name: Install, scan, open and remove on clean systems
+        run: |
+          for image in ubuntu:22.04 ubuntu:24.04 debian:12; do
+            echo "== $image"
+            docker run --rm -v "$PWD:/src" -w /src "$image" \
+              scripts/linux-check.sh target/disk-timeline-linux-amd64.deb "target/check/${image/:/-}.png"
+          done
+      - uses: actions/upload-artifact@v4
+        if: '!cancelled()'
+        with:
+          name: linux
+          path: |
+            target/disk-timeline-linux-amd64.deb
+            target/check/*.png
+
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal --target aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - name: One program for Apple and Intel chips
+        run: |
+          cargo build --release --locked --target aarch64-apple-darwin
+          cargo build --release --locked --target x86_64-apple-darwin
+          lipo -create -output target/disk-timeline \
+            target/aarch64-apple-darwin/release/disk-timeline target/x86_64-apple-darwin/release/disk-timeline
+      - name: Disk image
+        run: |
+          python3 scripts/notices.py aarch64-apple-darwin target/legal/THIRD-PARTY.txt
+          cp LICENSE target/legal/LICENSE.txt
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          BINARY="$PWD/target/disk-timeline" VERSION="$version" LEGAL="$PWD/target/legal" \
+            scripts/macos-app.sh "$PWD/target/dmg/Disk Timeline.app"
+          ln -s /Applications target/dmg/Applications
+          hdiutil create -volname "Disk Timeline" -srcfolder target/dmg -ov -format UDZO target/Disk-Timeline-macOS.dmg
+      - name: Mount, scan and export
+        run: |
+          hdiutil attach target/Disk-Timeline-macOS.dmg -nobrowse -mountpoint /tmp/dmg
+          app="/tmp/dmg/Disk Timeline.app"
+          codesign --verify --strict "$app"
+          lipo -archs "$app/Contents/MacOS/disk-timeline"
+          mkdir -p /tmp/root && head -c 3000000 /dev/urandom > /tmp/root/one
+          export DISK_TIMELINE_DB=/tmp/data/db.sqlite
+          "$app/Contents/MacOS/disk-timeline" scan /tmp/root
+          head -c 5000000 /dev/urandom > /tmp/root/two
+          "$app/Contents/MacOS/disk-timeline" scan /tmp/root
+          "$app/Contents/MacOS/disk-timeline" export --format csv /tmp/root
+          hdiutil detach /tmp/dmg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: target/Disk-Timeline-macOS.dmg
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --locked
+      - name: Build the setup
+        run: |
+          python scripts\notices.py x86_64-pc-windows-msvc target\THIRD-PARTY.txt
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup --no-progress -y }
+          & $iscc /Q "/DNotices=..\target\THIRD-PARTY.txt" scripts\windows-setup.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Install, scan, open and uninstall
+        timeout-minutes: 5
+        run: scripts\windows-check.ps1
+      - uses: actions/upload-artifact@v4
+        if: '!cancelled()'
+        with:
+          name: windows
+          path: |
+            target/Disk-Timeline-Setup.exe
+            target/check/*.png
+
+  publish:
+    if: github.ref_type == 'tag'
+    needs: [linux, macos, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: The tag names the version
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          test "$GITHUB_REF_NAME" = "v$version"
+      - uses: actions/download-artifact@v4
+        with:
+          path: built
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir out
+          cp built/linux/disk-timeline-linux-amd64.deb built/macos/Disk-Timeline-macOS.dmg built/windows/Disk-Timeline-Setup.exe out/
+          (cd out && sha256sum * > SHA256SUMS)
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "Disk Timeline ${GITHUB_REF_NAME#v}" \
+            --notes-file .github/release-notes.md out/*
