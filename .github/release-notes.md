@@ -1,11 +1,14 @@
-Two fixes, and a page that shows which apps use memory.
-
-**Fixed**
-- Giving the app Full Disk Access after the first scan no longer shows the Trash and other protected folders as growth. A folder that only one of the two scans could read is left out of both.
-- What is already in the trash can no longer be "deleted" again from the lists. The search for equal files no longer counts a file in the trash as a copy, which could leave you without the last real one once the trash was emptied.
+A new first page that asks for Full Disk Access on a Mac.
 
 **New**
-- The Memory page lists the apps that use the most memory, and keeps readings over time so you can compare days.
+- The first time you open the app on a Mac, it shows which folders macOS hides and why access helps, and opens the right page of System Settings. It then watches for the switch and moves on by itself. If macOS wants the app to start again first, there is a button for that.
+- When you allow only some folders, the page names the ones still hidden, and you can scan the rest.
+
+**Changed**
+- The daily scan now runs when only some protected folders are hidden. It still waits when all of them are.
+
+**Fixed**
+- Text in the first steps no longer runs under its button.
 
 **Known limit:** Files, Types still counts a folder that only one of the scans could read as change.
 
