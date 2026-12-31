@@ -8,7 +8,10 @@
 
 pub mod actions;
 mod alerts;
+mod apps;
+mod archive;
 mod calendar;
+mod cleaning;
 pub mod db;
 mod duplicates;
 mod export;
@@ -31,8 +34,10 @@ mod state;
 pub mod theme;
 #[cfg(not(any(target_os = "macos", windows)))]
 mod tray;
+mod tools;
 mod treemap;
 mod ui;
+mod update;
 pub mod widgets;
 #[cfg(windows)]
 mod windows_api;
