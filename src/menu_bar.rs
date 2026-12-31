@@ -49,7 +49,7 @@ pub fn run(spec: AppSpec<State>, hidden: bool) {
             return app.run();
         }
     };
-    let app = app.keep_running().on_reopen(|s, _, _| {
+    let app = app.keep_running().on_close(|s, _| s.closed_updates()).on_reopen(|s, _, _| {
         s.catch_up();
         // Not handled, so the window opens as usual.
         false
@@ -260,12 +260,13 @@ fn menu(lines: &[String], scanning: Option<&str>, [daily, login]: [bool; 2]) -> 
     items.extend([
         TrayItem::Separator,
         TrayItem::action("open", "Open Disk Timeline"),
+        TrayItem::action("updates", "Check for updates"),
         TrayItem::action("scan", scanning.unwrap_or("Scan now")).enabled(scanning.is_none()),
         TrayItem::Separator,
         TrayItem::check("daily", "Scan every day", daily),
         TrayItem::check("login", if cfg!(windows) { "Start with Windows" } else { "Show in menu bar at login" }, login),
         TrayItem::Separator,
-        TrayItem::action("quit", "Quit Disk Timeline"),
+        TrayItem::action("quit", "Quit Disk Timeline").enabled(scanning.is_none()),
     ]);
     items
 }
@@ -276,10 +277,14 @@ fn pick(app: &AppHandle<State>, wake: &Sender<()>, id: &str) {
             app.update(|s, _| s.catch_up());
             app.open();
         }
+        "updates" => {
+            app.update(|s, _| s.updates_from_menu());
+            app.open();
+        }
         "scan" => app.update(|s, _| s.start_scan()),
         "daily" => switch(DAILY_SCAN, None, wake.clone()),
         "login" => switch(AT_LOGIN, None, wake.clone()),
-        "quit" => app.quit(),
+        "quit" => app.update(|s, tx| { if s.scanning.is_none() { tx.quit() } }),
         _ => {}
     }
 }

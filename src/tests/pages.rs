@@ -51,11 +51,11 @@ fn tabs(rt: &Runtime<State>) -> Vec<String> {
 }
 
 #[test]
-fn the_free_edition_has_four_pages() {
+fn the_free_edition_has_six_pages() {
     let edition = Edition::default();
     assert_eq!(edition.title, "Disk Timeline");
     assert!(edition.addon.is_none());
-    assert_eq!(tabs(&small_window(State::default())), ["Changes", "Files", "Overview", "Memory"]);
+    assert_eq!(tabs(&small_window(State::default())), ["Changes", "Files", "Overview", "Memory", "Apps", "Free up"]);
 }
 
 #[derive(Default)]
@@ -96,7 +96,7 @@ fn the_addon_gets_its_page_and_its_presses() {
         fonted: true,
         ..State::default()
     });
-    assert_eq!(tabs(&rt), ["Changes", "Files", "Overview", "Memory", "Extra"]);
+    assert_eq!(tabs(&rt), ["Changes", "Files", "Overview", "Memory", "Apps", "Free up", "Extra"]);
     assert!(rt.find("extra-button").is_none());
     press(&mut rt, "page-addon");
     press(&mut rt, "extra-button");

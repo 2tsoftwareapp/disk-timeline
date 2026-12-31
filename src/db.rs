@@ -101,6 +101,7 @@ pub fn open(path: &Path) -> std::result::Result<Connection, Box<dyn std::error::
     )?;
     db.execute_batch(crate::archive::SCHEMA)?;
     db.execute_batch(crate::cleaning::SCHEMA)?;
+    crate::cleaning::seed(&db)?;
     // Databases made before these were recorded lack the columns, and their scans keep NULL there:
     // free space at scan time, the size from which files are listed, and the folders left out.
     for (name, kind) in [("avail", "INTEGER"), ("file_floor", "INTEGER"), ("ignored", "TEXT")] {
@@ -125,6 +126,7 @@ pub(crate) fn record(
     let tree = scan::scan(&root, &exclude, progress)?;
     let taken = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs() as i64;
     let scan = save(&mut db, &tree, taken, &ignored)?;
+    crate::recording::after_save(&mut db, scan, &root);
     // Only the forecast needs it, so a scan is not lost over it.
     if let Ok((free, _)) = crate::actions::disk_space(&root) {
         db.execute("UPDATE scans SET avail = ?1 WHERE id = ?2", params![free as i64, scan])?;

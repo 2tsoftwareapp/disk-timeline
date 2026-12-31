@@ -155,6 +155,9 @@ fn scan_roots(db_path: &Path, roots: Vec<PathBuf>) -> bool {
             eprintln!("disk-timeline: {e}");
         }
     }
+    if let Err(e) = crate::reviewing::after_daily_scan(db_path) {
+        eprintln!("disk-timeline: {e}");
+    }
     failed
 }
 

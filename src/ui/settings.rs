@@ -76,6 +76,7 @@ pub(crate) fn settings(s: &State, cx: &Cx<State>) -> Option<El> {
             .child(threshold(s, "free", "Free space is under", format!("{}%", x.free_percent), &FREE, |x| &mut x.free_percent))
             .child(threshold(s, "days", "The disk will be full within", days, &DAYS, |x| &mut x.full_days))
             .child(note("Checked at every daily scan. Each is sent at most once a day.")))
+        .children(crate::ui::updates::update_settings(s))
         .child(el().w_full().h(1.0).fill(t.card_border))
         .child(col().w_full().gap(8.0).min_h(0.0)
             .child(col().w_full().gap(2.0).child(title("Folders left out of scans")).child(note(hint)))

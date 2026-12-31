@@ -110,7 +110,7 @@ footer a:focus-visible{outline-color:#fff;outline-offset:-6px}
     <nav class="top" aria-label="Page"><b><img src="assets/icons/disk-timeline.png" alt="">Disk Timeline</b><a href="#views">Views</a><a href="#install">Install</a><a href="#pro">Pro</a><a href="#questions">FAQ</a></nav>
     <div class="say">
       <h1>See which folder is eating your disk.</h1>
-      <p>Disk Timeline records folder sizes and compares any two scans. For Mac, Windows and Linux, free and open source, and nothing leaves your machine.</p>
+      <p>Disk Timeline records folder sizes and compares any two scans. For Mac, Windows and Linux, free and open source, and nothing about you or your files leaves your machine.</p>
       <a class="go" href="#install">Download for Mac, Windows or Linux</a>
     </div>
     <p class="read" id="read" aria-live="polite">Since 1 Dec, this example disk gained 98 GB. Videos grew most, by 52 GB.</p>
@@ -144,14 +144,18 @@ footer a:focus-visible{outline-color:#fff;outline-offset:-6px}
     <div><dt>Finds duplicates</dt><dd>Compares contents, only when you ask. It never offers to delete the last copy.</dd></div>
     <div><dt>Skips what you leave out</dt><dd>Right-click a folder to keep it out of scans. That does not show up as freed space.</dd></div>
     <div><dt>Saves a report</dt><dd>Export a comparison as a web page, CSV or JSON, from the window or the command line.</dd></div>
+    <div><dt>Counts space by app</dt><dd>Each app with its data and caches, and what Docker and local AI models hold.</dd></div>
+    <div><dt>Suggests what to clean</dt><dd>Turn on rules for old build folders and caches. You approve each move, and can undo it.</dd></div>
+    <div><dt>Archives to another disk</dt><dd>Copies files, checks each copy, and lets you search them while that disk is unplugged.</dd></div>
+    <div><dt>Tells you about updates</dt><dd>The app says when a new version is out and can download it for you.</dd></div>
   </dl>
 </section>
 
 <section class="split install" id="install">
   <div class="lead">
     <h2>Download and open.</h2>
-    <p id="about-free">Free shows what grew, and which apps use your memory. Open source, for Mac, Windows and Linux.</p>
-    <p id="about-pro">Pro is Free plus the Clean up page. It finds the folders your tools can make again, such as build output and downloaded packages, and moves the ones you pick to the Trash.</p>
+    <p id="about-free">Free shows what grew, which apps use your disk and memory, and what you can clean up or move to another disk. Open source, for Mac, Windows and Linux.</p>
+    <p id="about-pro">Pro is Free plus three pages. Clean up lists every folder your tools can make again and moves the ones you pick to the Trash. Hidden space shows what macOS counts as used but a scan cannot see. Servers tracks folders on SSH servers and network drives.</p>
     <div class="os" id="editions" role="group" aria-label="Edition" hidden><button type="button" data-edition="free">Free</button><button type="button" data-edition="pro">Pro</button></div>
     <div class="os" id="systems" role="group" aria-label="Your system" hidden><button type="button" data-os="mac">Mac</button><button type="button" data-os="windows">Windows</button><button type="button" data-os="linux">Linux</button></div>
   </div>
@@ -186,15 +190,15 @@ footer a:focus-visible{outline-color:#fff;outline-offset:-6px}
       <div class="step"><a class="get" href="https://buy.polar.sh/polar_cl_1nzzxbkv8fIpWV95NTK1r3vS9P6YrhbU91E2B2nagFJ">Buy Pro for Mac, $9</a><p>macOS 15 or later, Apple or Intel chip. Pay once, use it on all your computers, with no time limit.</p></div>
       <div class="step"><header><span>1. Install</span></header><p>Quit Disk Timeline if it is open. Open the file you downloaded and drag the app to Applications. It takes the place of Free and keeps your scans. Pro is signed and checked by Apple, so it opens without a detour through System Settings.</p></div>
       <div class="step"><header><span>2. Full Disk Access</span></header><p>When the app asks for access, press its button and turn on Disk Timeline in System Settings. If nothing changes, quit and reopen the app. Do this even if you had allowed Free.</p></div>
-      <div class="step"><header><span>3. Clean up</span></header><p>Press “Scan now”, then open “Clean up”. Pick folders and move them to the Trash. The space is free once you empty it.</p></div>
+      <div class="step"><header><span>3. Clean up</span></header><p>Press “Scan now”, then open “Pro” and “Clean up”. Pick folders and move them to the Trash. The space is free once you empty it.</p></div>
     </div>
     <div class="steps" id="pro-windows">
       <h3>Windows</h3>
-      <div class="step"><p>Pro is not available for Windows yet. Free is, with everything except the Clean up page.</p></div>
+      <div class="step"><p>Pro is not available for Windows yet. Free is, with everything except the Pro pages.</p></div>
     </div>
     <div class="steps" id="pro-linux">
       <h3>Linux</h3>
-      <div class="step"><p>Pro is not available for Linux. Free is, with everything except the Clean up page.</p></div>
+      <div class="step"><p>Pro is not available for Linux. Free is, with everything except the Pro pages.</p></div>
     </div>
     </div>
   </div>
@@ -203,8 +207,8 @@ footer a:focus-visible{outline-color:#fff;outline-offset:-6px}
 <section class="split" id="questions">
   <h2>Questions</h2>
   <dl>
-    <div><dt>Does it send anything over the network?</dt><dd>No. The history is a SQLite file in ~/.local/share/disk-timeline.</dd></div>
-    <div><dt>What does Pro add?</dt><dd>The Clean up page, on a Mac. It asks before it moves anything, and only moves folders to the Trash. Everything else is in Free.</dd></div>
+    <div><dt>Does it send anything over the network?</dt><dd>Nothing about you or your files. The app only asks for the newest version number once a day, and you can turn that off. The history is a SQLite file in ~/.local/share/disk-timeline.</dd></div>
+    <div><dt>What does Pro add?</dt><dd>On a Mac: Clean up, for all folders your tools can make again at once; Hidden space, for snapshots and purgeable space; and Servers, for SSH servers and network drives. It asks before it moves anything, only moves folders to the Trash, and never stores a server password. Everything else is in Free.</dd></div>
     <div><dt>Which systems does it run on?</dt><dd>macOS 15 or later, Windows 10 version 1809 or later, and Linux.</dd></div>
     <div><dt>When do I see the first comparison?</dt><dd>After two scans. Press “Scan now” twice, or wait for the daily scan.</dd></div>
     <div><dt>Will the daily scan slow my machine down?</dt><dd>It runs at low CPU and disk priority, and never reads what is inside your files. On Linux, memory is also capped at 1 GB.</dd></div>

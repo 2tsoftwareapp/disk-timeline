@@ -101,6 +101,15 @@ impl State {
         if page == Page::Memory {
             self.read_memory();
         }
+        self.open_pages();
+    }
+
+    pub(crate) fn open_pages(&mut self) {
+        match self.page {
+            Page::Apps => self.open_storage(),
+            Page::Review => self.open_review(),
+            _ => {}
+        }
     }
 
     /// Reads every watched folder's history, too slow for the frame that opens the page.
