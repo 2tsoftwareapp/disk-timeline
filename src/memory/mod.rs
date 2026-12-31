@@ -142,15 +142,17 @@ mod tests {
 
     #[test]
     fn a_tool_tells_which_app_started_it() {
+        // A path without a drive is not a whole one on Windows.
+        let node = if cfg!(windows) { r"C:\bin\node.exe" } else { "/opt/bin/node" };
         let apps = group(vec![
             process(10, 1, 1, "/Applications/Term.app/Contents/MacOS/Term"),
             process(11, 10, 1, "-zsh"),
             process(12, 11, 50, "node"),
-            process(13, 1, 50, "/opt/bin/node"),
+            process(13, 1, 50, node),
         ]);
         assert_eq!((apps[0].name.as_str(), apps[0].bytes, apps[0].processes.len()), ("node", 100, 2));
         assert_eq!(apps[0].started_by, ["Term"]);
-        assert_eq!(apps[0].path.as_deref(), Some(Path::new("/opt/bin/node")));
+        assert_eq!(apps[0].path.as_deref(), Some(Path::new(node)));
         assert!(apps.iter().any(|a| a.name == "zsh"));
     }
 
