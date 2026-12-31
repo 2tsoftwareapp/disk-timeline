@@ -1,6 +1,6 @@
 //! macOS: the tools that ship with the system.
 
-use crate::actions::TrashItem;
+use crate::actions::{Protected, TRASH, TrashItem};
 use crate::scan;
 use std::collections::HashSet;
 use std::io::ErrorKind;
@@ -46,9 +46,19 @@ pub fn notify(title: &str, body: &str) -> Result<(), String> {
     run(Command::new("/usr/bin/osascript").args(script).args([title, body])).map(drop)
 }
 
-/// True while macOS hides protected folders from the app. The Trash is one that every account has.
-pub fn disk_access_blocked(home: &Path) -> bool {
-    std::fs::read_dir(home.join(".Trash")).is_err_and(|e| e.kind() == ErrorKind::PermissionDenied)
+/// Folders that only Full Disk Access opens. Trying one never makes macOS ask, as it would for Documents or Photos.
+const PROTECTED: [(&str, &str); 4] =
+    [(TRASH, ".Trash"), ("Mail", "Library/Mail"), ("Messages", "Library/Messages"), ("Safari", "Library/Safari")];
+
+/// Those of `home`. One that is not there is left out.
+pub fn protected(home: &Path) -> Vec<Protected> {
+    PROTECTED.iter()
+        .filter_map(|&(name, path)| match std::fs::read_dir(home.join(path)) {
+            Ok(_) => Some(Protected { name, readable: true }),
+            Err(e) if e.kind() == ErrorKind::PermissionDenied => Some(Protected { name, readable: false }),
+            Err(_) => None,
+        })
+        .collect()
 }
 
 /// Opens the Full Disk Access list. macOS has no prompt for it: only the person can turn it on there.
@@ -123,19 +133,26 @@ mod tests {
     }
 
     #[test]
-    fn notices_a_trash_it_may_not_read() {
+    fn tells_which_folders_it_may_read() {
+        use crate::actions::all_hidden;
         use std::os::unix::fs::PermissionsExt;
-        let home = std::env::temp_dir().join(format!("disk-timeline-{}-blocked", std::process::id()));
-        let trash = home.join(".Trash");
-        std::fs::create_dir_all(&trash).unwrap();
-        let open = disk_access_blocked(&home);
-        std::fs::set_permissions(&trash, std::fs::Permissions::from_mode(0o000)).unwrap();
-        let shut = disk_access_blocked(&home);
-        std::fs::set_permissions(&trash, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let home = std::env::temp_dir().join(format!("disk-timeline-{}-protected", std::process::id()));
+        let allow = |path: &str, mode| std::fs::set_permissions(home.join(path), std::fs::Permissions::from_mode(mode)).unwrap();
+        let seen = || protected(&home).iter().map(|f| (f.name, f.readable)).collect::<Vec<_>>();
+        std::fs::create_dir_all(home.join(".Trash")).unwrap();
+        std::fs::create_dir_all(home.join("Library/Mail")).unwrap();
+        let open = (seen(), all_hidden(&protected(&home)));
+        allow(".Trash", 0o000);
+        let some = (seen(), all_hidden(&protected(&home)));
+        allow("Library/Mail", 0o000);
+        let none = (seen(), all_hidden(&protected(&home)));
+        allow(".Trash", 0o700);
+        allow("Library/Mail", 0o700);
         std::fs::remove_dir_all(&home).unwrap();
-        assert!(!open);
-        assert!(shut);
-        assert!(!disk_access_blocked(&home), "a missing trash is not a blocked one");
+        assert_eq!(open, (vec![("Trash", true), ("Mail", true)], false));
+        assert_eq!(some, (vec![("Trash", false), ("Mail", true)], false), "one hidden folder does not stop the scans");
+        assert_eq!(none, (vec![("Trash", false), ("Mail", false)], true));
+        assert!(!all_hidden(&protected(&home)), "folders that are not there are not hidden ones");
     }
 
     #[test]

@@ -1,6 +1,6 @@
 //! Windows: the tools and folders that come with the system.
 
-use crate::actions::TrashItem;
+use crate::actions::{Protected, TrashItem};
 use crate::{disk, windows_api};
 use rune_notify::{Identity, Notification};
 use std::ffi::OsString;
@@ -60,8 +60,8 @@ pub fn notify(title: &str, body: &str) -> Result<(), String> {
 }
 
 /// File permissions are the only limit here, and a scan marks the folders they hide.
-pub fn disk_access_blocked(_home: &Path) -> bool {
-    false
+pub fn protected(_home: &Path) -> Vec<Protected> {
+    Vec::new()
 }
 
 pub fn ask_disk_access() -> Result<(), String> {

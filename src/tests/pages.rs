@@ -402,3 +402,55 @@ fn nothing_in_the_trash_can_be_trashed() {
     assert!(copies.iter().all(|c| c.paths.len() == 2 && c.paths.iter().all(|p| !p.starts_with(root.join(".Trash")))));
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn asking_for_access_follows_what_macos_allows() {
+    use crate::state::access::{AccessPage, first_time};
+    use std::os::unix::fs::PermissionsExt;
+    let dir = std::env::temp_dir().join(format!("disk-timeline-{}-access", std::process::id()));
+    let folders = [".Trash", "Library/Mail"];
+    let allow = |path: &str, mode| std::fs::set_permissions(dir.join(path), std::fs::Permissions::from_mode(mode)).unwrap();
+    for path in folders {
+        std::fs::create_dir_all(dir.join(path)).unwrap();
+        allow(path, 0o000);
+    }
+    let db_path = dir.join("db.sqlite");
+    assert!(first_time(&db_path).unwrap());
+    let mut s = State { db_path: db_path.clone(), home: dir.clone(), root: dir.clone(), ..State::default() };
+    s.measure_trash();
+    assert_eq!(s.access_page(), None, "only the first time, or when asked for");
+    s.open_access();
+    let mut rt = small_window(s);
+    assert_eq!(rt.state.access_page(), Some(AccessPage::Explain));
+    assert!(rt.presented("access-allow").is_some() && rt.presented("header").is_none());
+
+    // What pressing the button does, without opening System Settings.
+    rt.state.wait_for_access();
+    redraw(&mut rt);
+    assert!(rt.presented("access-again").is_some());
+    let mut wait = |page| {
+        let started = std::time::Instant::now();
+        while rt.state.access_page() != Some(page) {
+            assert!(started.elapsed().as_secs() < 10, "still {:?}", rt.state.access_page());
+            rt.state.poll_access();
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    };
+    allow(".Trash", 0o700);
+    wait(AccessPage::Partly);
+    allow("Library/Mail", 0o700);
+    wait(AccessPage::Ready);
+    // Access can be taken back while the page is open.
+    allow("Library/Mail", 0o000);
+    wait(AccessPage::Partly);
+    allow("Library/Mail", 0o700);
+
+    redraw(&mut rt);
+    press(&mut rt, "access-later");
+    assert!(rt.state.access_page().is_none() && rt.state.watch.is_none());
+    assert!(rt.presented("header").is_some());
+    db::record(&db_path, &dir.join("Library"), &mut |_| {}).unwrap();
+    assert!(!first_time(&db_path).unwrap());
+    std::fs::remove_dir_all(&dir).unwrap();
+}

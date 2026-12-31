@@ -2,6 +2,7 @@
 
 pub(crate) mod chooser;
 pub(crate) mod files;
+pub(crate) mod access;
 pub(crate) mod guide;
 pub(crate) mod header;
 pub(crate) mod hero;
@@ -22,6 +23,7 @@ use std::borrow::Cow;
 use crate::state::{Page, State, View};
 use crate::theme::{EMPTY, accent, ROW_H, danger, entering, hand, heading, size, theme, tooltip};
 use crate::ui::chooser::chooser;
+use crate::ui::access::access;
 use crate::ui::guide::{guide, steps};
 use crate::ui::header::{gauge, header};
 use crate::ui::hero::summary;
@@ -52,6 +54,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     // The defaults differ by system: macOS draws its own tooltips and picks the focus colour.
     cx.help_look(tooltip());
     cx.focus_ring(2.0, 1.0, accent());
+    if let Some(page) = s.access_page() {
+        return access(s, page, cx);
+    }
     let page = page(s, cx);
     // Always wrapped, so the page is the same element whether something is open over it or not.
     let mut screen = col().w_full().h_full().child(page);
@@ -91,14 +96,14 @@ fn page(s: &State, cx: &mut Cx<State>) -> El {
     // Until there is a comparison to show, what is left to set up comes first.
     let steps = if s.scans.len() < 2 && !s.show_trash && s.page == Page::Changes { steps(s) } else { Vec::new() };
     let guiding = steps.iter().any(|step| !step.done);
-    if s.blocked && !guiding && s.page != Page::Memory {
+    if s.blocked() && !guiding && s.page != Page::Memory {
         page = page.child(entering(
             row().key("blocked").w_full().padding(10.0).gap(12.0).center_y().radius(radius::MD).fill(t.card)
                 .child(col().grow(1.0).min_w(0.0).gap(2.0)
                     .child(text("Disk Timeline needs Full Disk Access").font(type_::BODY).color(t.text))
-                    .child(text("Without it, scans miss protected folders and the Trash. Turn it on in Settings, then quit and reopen the app.")
+                    .child(text("Without it, scans miss protected folders and the Trash.")
                         .font(type_::LABEL).color(t.text_secondary)))
-                .child(quiet("allow", "Open Settings", State::ask_disk_access)),
+                .child(quiet("allow", "Allow access", State::open_access)),
         ));
     }
     if s.show_trash {

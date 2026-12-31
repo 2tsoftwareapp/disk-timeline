@@ -6,7 +6,35 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 pub use crate::desktop::trash;
-pub(crate) use crate::desktop::{ask_disk_access, disk_access_blocked, disk_space, empty_trash, notify, open, trash_items};
+pub(crate) use crate::desktop::{ask_disk_access, disk_space, empty_trash, notify, open, protected, trash_items};
+
+/// The app itself, where it runs from a macOS bundle.
+pub(crate) fn bundle() -> Option<PathBuf> {
+    let program = std::env::current_exe().ok()?;
+    program.ancestors().find(|path| path.extension().is_some_and(|end| end == "app")).map(Path::to_path_buf)
+}
+
+/// Opens the app again as soon as this one has quit. macOS may show a folder only to an app started after it was allowed.
+pub(crate) fn reopen() -> Result<(), String> {
+    let bundle = bundle().ok_or("the app does not run from a bundle")?;
+    let wait = "while kill -0 \"$0\" 2>/dev/null; do sleep 0.2; done; exec /usr/bin/open \"$1\"";
+    std::process::Command::new("/bin/sh").args(["-c", wait]).arg(std::process::id().to_string()).arg(bundle)
+        .spawn().map(drop).map_err(|e| format!("reopen: {e}"))
+}
+
+pub(crate) const TRASH: &str = "Trash";
+
+/// A folder the system hides until the person allows the app to read it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Protected {
+    pub name: &'static str,
+    pub readable: bool,
+}
+
+/// True while the system hides every protected folder. Where it hides only some, a scan leaves those out.
+pub(crate) fn all_hidden(protected: &[Protected]) -> bool {
+    !protected.is_empty() && protected.iter().all(|folder| !folder.readable)
+}
 
 /// Names of the folders in `dir`, in alphabetical order. Links are left out, as scans do not follow them.
 pub(crate) fn subfolders(dir: &Path) -> Result<Vec<String>, String> {

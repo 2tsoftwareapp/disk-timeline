@@ -25,7 +25,7 @@ fn trash_line(s: &State, i: usize) -> El {
 /// What emptying the trash would delete.
 pub(crate) fn trash_panel(s: &State) -> El {
     if s.trash.is_empty() {
-        let title = if s.blocked { "The Trash can't be read yet".into() } else if s.measuring.is_some() { format!("Reading {BIN}…") } else { format!("{BIN_TITLE} is empty") };
+        let title = if s.trash_hidden() { "The Trash can't be read yet".into() } else if s.measuring.is_some() { format!("Reading {BIN}…") } else { format!("{BIN_TITLE} is empty") };
         return waiting(s, &title, String::new());
     }
     let t = theme();

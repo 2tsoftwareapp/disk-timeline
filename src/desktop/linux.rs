@@ -1,6 +1,6 @@
 //! Linux: the freedesktop and GNU tools.
 
-use crate::actions::TrashItem;
+use crate::actions::{Protected, TrashItem};
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::io::Write;
@@ -64,8 +64,8 @@ fn stored(uri: &str, data: &Path) -> Option<PathBuf> {
 }
 
 /// File permissions are the only limit here, and a scan marks the folders they hide.
-pub fn disk_access_blocked(_home: &Path) -> bool {
-    false
+pub fn protected(_home: &Path) -> Vec<Protected> {
+    Vec::new()
 }
 
 pub fn ask_disk_access() -> Result<(), String> {

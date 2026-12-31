@@ -1,5 +1,6 @@
 //! What the window knows and how input changes it.
 
+pub(crate) mod access;
 pub(crate) mod files;
 pub(crate) mod memory;
 pub(crate) mod overview;
@@ -22,6 +23,7 @@ use crate::disk;
 use crate::kinds::{self, Kind};
 use crate::rules;
 use crate::settings::Settings;
+use crate::state::access::{Access, Watch, first_time};
 use crate::state::files::Files;
 use crate::state::memory::Memory;
 use crate::state::overview::{Group, Notice, Overview, Point, Watched};
@@ -158,8 +160,10 @@ pub struct State {
     pub(crate) items: Vec<Item>,
     pub(crate) largest: u64,
     pub(crate) error: Option<String>,
-    /// The system hides protected folders from the app until the person allows it.
-    pub(crate) blocked: bool,
+    /// The folders the system hides from the app until the person allows it. Empty where it hides none.
+    pub(crate) protected: Vec<actions::Protected>,
+    pub(crate) access: Access,
+    pub(crate) watch: Option<Watch>,
     pub(crate) scanning: Option<Receiver<Result<(), String>>>,
     /// Bytes the running scan has counted, and what the last one of that folder found.
     pub(crate) progress: Arc<AtomicU64>,
@@ -272,6 +276,11 @@ impl State {
             Ok(roots) => s.roots = roots,
             Err(e) => s.error = Some(format!("roots: {e}")),
         }
+        match first_time(&s.db_path) {
+            Ok(true) => s.open_access(),
+            Ok(false) => {}
+            Err(e) => s.error = Some(e),
+        }
         match rules::ignored(&s.db_path) {
             Ok(ignored) => s.ignored = ignored,
             Err(e) => s.error = Some(format!("ignore: {e}")),
@@ -312,7 +321,7 @@ impl State {
 
     /// Takes in whatever background work finished. True when the page has to be drawn again.
     pub(crate) fn poll(&mut self, tx: &mut Tx) -> bool {
-        let mut changed = self.poll_overview() | self.poll_memory();
+        let mut changed = self.poll_overview() | self.poll_memory() | self.poll_access();
         self.with_addon(|addon, app| changed |= addon.poll(app));
         if !self.fonted {
             self.fonted = true;
@@ -474,17 +483,13 @@ impl State {
     }
 
     pub(crate) fn measure_trash(&mut self) {
-        self.blocked = actions::disk_access_blocked(&self.home);
-        if self.blocked {
+        self.protected = actions::protected(&self.home);
+        if self.trash_hidden() {
             self.trash.clear();
             return;
         }
         let home = self.home.clone();
         self.measuring = Some(self.background(move || actions::trash_items(&home)));
-    }
-
-    pub(crate) fn ask_disk_access(&mut self) {
-        self.error = actions::ask_disk_access().err();
     }
 
     pub(crate) fn turn_on_daily(&mut self) {
@@ -652,7 +657,8 @@ impl State {
         self.walked = 0;
         self.expected = self.scans.last().map(|s| s.total);
         self.error = None;
-        self.blocked = actions::disk_access_blocked(&self.home);
+        self.protected = actions::protected(&self.home);
+        self.close_access();
         self.scanning = Some(self.background(move || {
             db::record(&db_path, &root, &mut |bytes| {
                 progress.store(bytes, Ordering::Relaxed);

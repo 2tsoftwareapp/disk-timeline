@@ -109,7 +109,7 @@ pub(crate) fn scan_due() -> bool {
         return false;
     }
     // Scanning only what is visible would record the hidden folders as deleted.
-    if actions::disk_access_blocked(&home) {
+    if actions::all_hidden(&actions::protected(&home)) {
         let body = "The daily scan was skipped. Open Disk Timeline to allow Full Disk Access.";
         eprintln!("disk-timeline: no disk access, scan skipped");
         if let Err(e) = actions::notify_daily(&db_path, "access", "Disk Timeline can't see your disk", body) {

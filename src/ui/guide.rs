@@ -24,14 +24,14 @@ pub(crate) fn steps(s: &State) -> Vec<Step> {
     let scanned = s.scans.last().map(|scan| format!("Done {}, {}.", scan.when, size(scan.total)));
     let mut steps = vec![
         Step {
-            done: !s.blocked,
+            done: !s.blocked(),
             title: "Allow Full Disk Access",
-            detail: if s.blocked {
-                "macOS hides some folders until you allow it. Turn on Disk Timeline in Settings, then quit and reopen the app.".into()
+            detail: if s.blocked() {
+                "macOS hides some folders until you allow it.".into()
             } else {
                 "Every folder can be measured.".into()
             },
-            action: Some(("guide-access", "Open Settings", State::ask_disk_access)),
+            action: Some(("guide-access", "Allow access", State::open_access)),
         },
         Step {
             done: !s.scans.is_empty(),
@@ -68,7 +68,7 @@ pub(crate) fn guide(steps: Vec<Step>) -> El {
             .child(mark.child(text(if step.done { "✓".into() } else { (i + 1).to_string() }).font(type_::LABEL).color(t.text)))
             .child(col().grow(1.0).min_w(0.0).gap(2.0)
                 .child(text(step.title).font(type_::TITLE).color(if step.done { t.text_secondary } else { t.text }))
-                .child(text(step.detail).font(type_::LABEL).color(t.text_secondary)));
+                .child(text(step.detail).font(type_::LABEL).color(t.text_secondary).wrap()));
         if let Some((key, label, action)) = step.action.filter(|_| !step.done) {
             line = line.child(button(key, label, if now { accent() } else { raised() }, raised(), action));
         }
