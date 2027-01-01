@@ -3,6 +3,9 @@
 pub(crate) mod access;
 pub(crate) mod files;
 pub(crate) mod memory;
+pub(crate) mod review;
+pub(crate) mod storage;
+pub(crate) mod updates;
 pub(crate) mod overview;
 
 use rune::{Waker, Tx};
@@ -51,6 +54,10 @@ pub(crate) enum Page {
     Overview,
     /// Which apps hold the memory.
     Memory,
+    /// What apps, Docker and AI models take.
+    Apps,
+    /// What can be cleaned up or archived.
+    Review,
     Addon,
 }
 
@@ -134,6 +141,9 @@ pub struct State {
     pub(crate) hot_files: bool,
     pub(crate) files: Files,
     pub(crate) memory: Memory,
+    pub(crate) updates: updates::Updates,
+    pub(crate) storage: storage::Storage,
+    pub(crate) review: review::Review,
     pub(crate) group: Group,
     pub(crate) history: Vec<Point>,
     pub(crate) watched: Vec<Watched>,
@@ -312,8 +322,10 @@ impl State {
         self.measure_trash();
         self.play();
         self.played = self.scans.get(self.old).zip(self.scans.get(self.new)).map(|(a, b)| (a.id, b.id));
+        self.open_updates();
         // A page chosen before the window was ready could not start its work.
         self.open_addon();
+        self.open_pages();
         if self.page == Page::Memory {
             self.read_memory();
         }
@@ -321,7 +333,7 @@ impl State {
 
     /// Takes in whatever background work finished. True when the page has to be drawn again.
     pub(crate) fn poll(&mut self, tx: &mut Tx) -> bool {
-        let mut changed = self.poll_overview() | self.poll_memory() | self.poll_access();
+        let mut changed = self.poll_overview() | self.poll_memory() | self.poll_access() | self.poll_updates() | self.poll_storage() | self.poll_review();
         self.with_addon(|addon, app| changed |= addon.poll(app));
         if !self.fonted {
             self.fonted = true;
@@ -551,6 +563,7 @@ impl State {
                 }
                 self.refresh();
                 self.open_addon();
+                self.open_pages();
             }
             Err(e) => self.error = Some(e.to_string()),
         }

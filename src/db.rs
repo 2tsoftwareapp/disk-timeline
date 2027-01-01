@@ -95,8 +95,13 @@ pub fn open(path: &Path) -> std::result::Result<Connection, Box<dyn std::error::
              total INTEGER NOT NULL, last INTEGER NOT NULL) WITHOUT ROWID;
          CREATE TABLE IF NOT EXISTS memory_apps(day TEXT NOT NULL, app TEXT NOT NULL, name TEXT NOT NULL, readings INTEGER NOT NULL,
              bytes INTEGER NOT NULL, peak INTEGER NOT NULL, PRIMARY KEY(day, app)) WITHOUT ROWID;
+         CREATE TABLE IF NOT EXISTS items(scan INTEGER NOT NULL, source TEXT NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL,
+             bytes INTEGER NOT NULL, PRIMARY KEY(scan, source, id)) WITHOUT ROWID;
          CREATE INDEX IF NOT EXISTS sizes_partial ON sizes(scan, dir) WHERE partial;",
     )?;
+    db.execute_batch(crate::archive::SCHEMA)?;
+    db.execute_batch(crate::cleaning::SCHEMA)?;
+    crate::cleaning::seed(&db)?;
     // Databases made before these were recorded lack the columns, and their scans keep NULL there:
     // free space at scan time, the size from which files are listed, and the folders left out.
     for (name, kind) in [("avail", "INTEGER"), ("file_floor", "INTEGER"), ("ignored", "TEXT")] {
@@ -121,6 +126,7 @@ pub(crate) fn record(
     let tree = scan::scan(&root, &exclude, progress)?;
     let taken = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs() as i64;
     let scan = save(&mut db, &tree, taken, &ignored)?;
+    crate::recording::after_save(&mut db, scan, &root);
     // Only the forecast needs it, so a scan is not lost over it.
     if let Ok((free, _)) = crate::actions::disk_space(&root) {
         db.execute("UPDATE scans SET avail = ?1 WHERE id = ?2", params![free as i64, scan])?;
@@ -168,6 +174,34 @@ pub(crate) fn save(db: &mut Connection, tree: &Tree, taken: i64, ignored: &[Path
     Ok(scan)
 }
 
+/// Something a scan of folders cannot tell apart, such as a Docker image, a model or an app.
+#[allow(dead_code)]
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Stored {
+    /// What lists it: "docker image", "ollama", "app".
+    pub(crate) source: String,
+    /// The same from scan to scan.
+    pub(crate) id: String,
+    pub(crate) name: String,
+    pub(crate) bytes: u64,
+}
+
+#[allow(dead_code)]
+pub(crate) fn save_items(db: &mut Connection, scan: i64, items: &[Stored]) -> Result<()> {
+    let tx = db.transaction()?;
+    for i in items {
+        tx.execute("INSERT OR REPLACE INTO items VALUES (?1, ?2, ?3, ?4, ?5)", params![scan, i.source, i.id, i.name, i.bytes as i64])?;
+    }
+    tx.commit()
+}
+
+#[allow(dead_code)]
+pub(crate) fn items(db: &Connection, scan: i64) -> Result<Vec<Stored>> {
+    db.prepare("SELECT source, id, name, bytes FROM items WHERE scan = ?1 ORDER BY bytes DESC, id")?
+        .query_map([scan], |r| Ok(Stored { source: r.get(0)?, id: r.get(1)?, name: r.get(2)?, bytes: r.get::<_, i64>(3)? as u64 }))?
+        .collect()
+}
+
 /// Below this a directory is folded into its parent once its scan is a month old.
 pub(crate) const SMALL: i64 = 1 << 20;
 
@@ -206,7 +240,7 @@ fn prune(db: &Connection, root: &str, now: i64) -> Result<()> {
     )?;
     if removed + stripped > 0 {
         // SQLite reuses the freed pages, so the file stops growing without a VACUUM.
-        for table in ["sizes", "files", "types"] {
+        for table in ["sizes", "files", "types", "items"] {
             db.execute(&format!("DELETE FROM {table} WHERE scan NOT IN (SELECT id FROM scans)"), [])?;
         }
         db.execute("DELETE FROM dirs WHERE id NOT IN (SELECT dir FROM sizes)", [])?;

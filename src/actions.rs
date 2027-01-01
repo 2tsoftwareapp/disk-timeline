@@ -51,7 +51,7 @@ pub(crate) fn subfolders(dir: &Path) -> Result<Vec<String>, String> {
 
 /// Sends a notification unless one with the same `key` went out in the last 20 hours, the window
 /// `db::day_before` compares over. The stamp sits next to the database, so the tray and the scheduled scan share it.
-pub(crate) fn notify_daily(db_path: &Path, key: &str, title: &str, body: &str) -> Result<(), String> {
+pub fn notify_daily(db_path: &Path, key: &str, title: &str, body: &str) -> Result<(), String> {
     once_a_day(db_path, key, || notify(title, body))
 }
 

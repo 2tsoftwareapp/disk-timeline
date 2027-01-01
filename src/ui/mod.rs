@@ -13,9 +13,12 @@ pub(crate) mod memory;
 pub(crate) mod menu;
 pub(crate) mod overview;
 pub(crate) mod range;
+pub(crate) mod review;
 pub(crate) mod settings;
+pub(crate) mod storage;
 pub(crate) mod top;
 pub(crate) mod trash;
+pub(crate) mod updates;
 
 use rune::{Cx, El, ScrollSpec, col, el, row, text};
 use rune::tok::{radius, type_};
@@ -92,7 +95,7 @@ fn page(s: &State, cx: &mut Cx<State>) -> El {
                 .child(col().grow(1.0).min_w(0.0).child(text(format!("Error: {error}")).font(type_::BODY).color(t.text).wrap_anywhere())),
         ));
     }
-    page = page.children(notice(s));
+    page = page.children(notice(s)).children(updates::update_notice(s));
     // Until there is a comparison to show, what is left to set up comes first.
     let steps = if s.scans.len() < 2 && !s.show_trash && s.page == Page::Changes { steps(s) } else { Vec::new() };
     let guiding = steps.iter().any(|step| !step.done);
@@ -113,6 +116,8 @@ fn page(s: &State, cx: &mut Cx<State>) -> El {
         Page::Files => return page.children(files_page(s)),
         Page::Overview => return page.child(overview(s)),
         Page::Memory => return page.child(memory_page(s)),
+        Page::Apps => return page.child(storage::storage_page(s)),
+        Page::Review => return page.child(review::review_page(s)),
         Page::Addon => return page.child(s.addon.as_ref().expect("addon page without an addon").view(s)),
         Page::Changes => {}
     }

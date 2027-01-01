@@ -13,7 +13,7 @@
   <img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-0aac23">
 </p>
 
-Disk usage tools show what takes up space now. **Disk Timeline shows what grew.** It records the size of every folder on a schedule and compares any two scans. It runs on macOS, Windows and Linux, and nothing leaves your machine. [Website](https://2tsoftwareapp.github.io/disk-timeline/)
+Disk usage tools show what takes up space now. **Disk Timeline shows what grew.** It records the size of every folder on a schedule and compares any two scans. It runs on macOS, Windows and Linux, and nothing about you or your files leaves your machine. [Website](https://2tsoftwareapp.github.io/disk-timeline/)
 
 | List | Treemap |
 |---|---|
@@ -41,6 +41,10 @@ The banner is an illustration. The screenshots show the app on a made-up home fo
 | 🗄️ **Files** | The largest files, those not modified for 3, 6 or 12 months, the space each file type takes, and files with the same content |
 | 🧭 **Overview** | Every watched folder on one page, and folders that grew far more than they usually do, after 14 days of scans |
 | 🧠 **Memory** | Which apps use the most RAM, each with its helpers, how much they gained since you opened the page, and how any two days compare |
+| 📦 **Apps** | How much space each app takes with its data and caches, and what Docker and local AI models hold |
+| 🧽 **Free up** | Rules, all off until you turn them on, that suggest build folders and caches to clean. Nothing moves until you approve it, and moves can be undone |
+| 🚚 **Archive** | Copy files to another disk, check every copy, and find them again by name while that disk is unplugged. An interrupted copy can continue |
+| ⬆️ **Updates** | Says when a new version is out and can download it. You can turn this off |
 | 💾 **Export** | Save a comparison as an HTML report, CSV or JSON |
 | 🟦 **Treemap** | Folders sized by what they hold now, marked ▲ or ▼ when they changed |
 | 📂 **Several folders** | Home plus any folder you add |
@@ -164,7 +168,9 @@ The daily scan runs at idle CPU and disk priority.
 
 ## Update
 
-Pull, then build again the same way. On macOS and Windows, quit the app first, from its icon too. History from older versions keeps working. Scans made before files were recorded can still be compared by folder; the app says so where it has no file details.
+If you installed a download, the app tells you when a new version is out; press **Update now** there. It checks the file before opening it.
+
+If you built it yourself, pull, then build again the same way. On macOS and Windows, quit the app first, from its icon too. History from older versions keeps working. Scans made before files were recorded can still be compared by folder; the app says so where it has no file details.
 
 ## Source
 
@@ -176,6 +182,10 @@ Pull, then build again the same way. On macOS and Windows, quit the app first, f
 | `src/scan.rs`, `src/disk/`, `src/db.rs` | Walking the disk, what each system says about a file, and keeping history |
 | `src/files.rs`, `src/insights.rs`, `src/duplicates.rs` | Comparing files and types, unusual growth, equal files |
 | `src/memory/` | What each system says about running programs, and which app they belong to |
+| `src/apps/`, `src/tools/` | Which files belong to which app, and what Docker, virtual disks and AI models hold |
+| `src/cleaning/` | Cleanup rules, their queue, the checks before a move, and undo |
+| `src/archive/` | Copying to another disk, the journal of each transfer, and search |
+| `src/update/` | Asking for the newest version, and downloading and checking it |
 | `src/rules.rs`, `src/settings.rs`, `src/export.rs` | Ignored folders, alert limits, saved reports |
 | `src/actions.rs`, `src/desktop/` | The desktop tools the app calls, per platform |
 | `src/alerts.rs`, `src/tray.rs`, `src/menu_bar.rs` | Scheduled scan, notifications, and the icon in the panel, the menu bar or the notification area |
@@ -199,13 +209,15 @@ In the window:
 - **Files** lists the largest files, the space per file type, and duplicates. The search for duplicates reads file contents, so it runs only when you press it. The last copy of a file cannot be deleted from there.
 - **Overview** shows every watched folder, and the ones that gained over 1 GB in a day when they usually do not.
 - **Memory** shows which apps use the most RAM right now, largest first. Press one to see its processes. It reads again every 10 seconds while the page is open. **Days** compares two days: press one, then another. Readings are saved every 10 minutes while the icon is in the menu bar or tray, or the page is open.
-- **Settings**, top right, holds the alert limits and the folders left out of scans.
+- **Apps** ranks apps by the space they and their data take. Docker and AI models have their own lists, and removing something there asks first. Docker and Ollama items are removed by those tools and cannot be put back; other model files go to the Trash.
+- **Free up** has four parts. **Rules** picks what to look for, and **To review** lists what the rules found after a scan. **History** shows what was moved and can put it back. **Archive** copies files to another disk; the originals stay unless you choose to move them to the Trash.
+- **Settings**, top right, holds the alert limits, the update check and the folders left out of scans.
 
 The first comparison needs two scans, the forecast 7 days of scans, and unusual growth 14.
 
 ## Data
 
-History is kept in `~/.local/share/disk-timeline/db.sqlite` (on Windows `%LOCALAPPDATA%\disk-timeline\db.sqlite`; override with `DISK_TIMELINE_DB`). Nothing is sent over the network. The app keeps three small text files beside it, which you can also edit:
+History is kept in `~/.local/share/disk-timeline/db.sqlite` (on Windows `%LOCALAPPDATA%\disk-timeline\db.sqlite`; override with `DISK_TIMELINE_DB`). The app uses the network only to ask GitHub for the newest version number, once a day, and to download an update when you press the button. Nothing about you or your files is sent, and the check can be turned off in the settings. The app keeps three small text files beside it, which you can also edit:
 
 | File | What it holds |
 |---|---|

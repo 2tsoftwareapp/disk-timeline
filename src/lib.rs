@@ -8,7 +8,10 @@
 
 pub mod actions;
 mod alerts;
+mod apps;
+mod archive;
 mod calendar;
+mod cleaning;
 pub mod db;
 mod duplicates;
 mod export;
@@ -24,6 +27,8 @@ pub mod kinds;
 mod memory;
 #[cfg(any(target_os = "macos", windows))]
 mod menu_bar;
+mod recording;
+mod reviewing;
 mod rules;
 mod scan;
 mod settings;
@@ -31,8 +36,10 @@ mod state;
 pub mod theme;
 #[cfg(not(any(target_os = "macos", windows)))]
 mod tray;
+mod tools;
 mod treemap;
 mod ui;
+pub mod update;
 pub mod widgets;
 #[cfg(windows)]
 mod windows_api;
@@ -45,6 +52,7 @@ pub
 use rune::{AppSpec, Tx};
 use std::sync::OnceLock;
 use crate::state::files::Tab;
+use crate::state::updates::Current;
 use crate::state::{Page, View};
 #[doc(hidden)]
 pub use crate::ui::view;
@@ -52,12 +60,17 @@ pub use crate::ui::view;
 /// What tells one build of the app from another.
 pub struct Edition {
     pub title: &'static str,
+    /// Its own version, since Pro is not numbered like this crate.
+    pub version: &'static str,
     pub addon: Option<fn() -> Box<dyn Addon>>,
+    pub updates: update::Source,
+    /// Runs once a scan is saved, from the window as well as from the daily scan. Not on the main thread.
+    pub after_scan: Option<fn(&rusqlite::Connection, i64, &std::path::Path)>,
 }
 
 impl Default for Edition {
     fn default() -> Self {
-        Self { title: "Disk Timeline", addon: None }
+        Self { title: "Disk Timeline", version: env!("CARGO_PKG_VERSION"), addon: None, updates: update::Source::GitHub, after_scan: None }
     }
 }
 
@@ -75,6 +88,8 @@ pub trait Addon: std::any::Any {
 static EDITION: OnceLock<Edition> = OnceLock::new();
 
 pub fn run(edition: Edition) {
+    // First, because a scan without a window needs it too.
+    let edition = EDITION.get_or_init(|| edition);
     let args: Vec<String> = std::env::args().skip(1).collect();
     #[cfg(windows)]
     {
@@ -118,20 +133,24 @@ pub fn run(edition: Edition) {
     }
     // Matches disk-timeline.desktop, so the panel and dock show the logo for this window.
     rune::set_app_id("disk-timeline");
-    let edition = EDITION.get_or_init(|| edition);
     let spec = AppSpec::<State> {
         // Narrower than this and the two notes crowd the number.
         min_size: Some((820.0, 600.0)),
-        setup: Some(State::setup),
-        poll: Some(|s, _, tx: &mut Tx| s.poll(tx)),
+        setup: Some(|s, wake| {
+            let edition = EDITION.get().unwrap();
+            s.updates.source = edition.updates.clone();
+            s.updates.version = Current(edition.version);
+            s.setup(wake);
+        }),
+        poll: Some(|s, _, tx: &mut Tx| s.poll(tx) | s.poll_update_window(tx)),
         // Headless snapshot of one level down.
-        scenes: &[("memory", |s| s.set_page(Page::Memory)), ("memory-days", |s| { s.set_page(Page::Memory); s.show_days(true); }), ("addon", |s| if s.addon.is_some() { s.set_page(Page::Addon) }), ("drill", |s| s.open_dir(0)), ("week", |s| s.preset(7)), ("map", |s| s.view = View::Map), ("hot", |s| s.set_view(View::Hot)), ("confirm", |s| s.trash(0)), ("point", |s| s.pointed = s.scans.last().map(|x| x.id)), ("access", |s| s.open_access()), ("access-waiting", |s| s.access = state::access::Access::Waiting), ("guide", |s| { s.close_access(); s.daily = Some(false); }), ("menu", |s| s.menu = Some(ui::menu::Menu { on: ui::menu::On::Dir(s.items[0].change.dir), at: (300.0, 390.0), sure: true })), ("choose", State::choose_folder), ("range", State::open_picker), ("history", |s| s.set_view(View::History)), ("deep-history", |s| s.open_history(0)), ("loose", |s| { let i = s.index(None).unwrap(); s.open_dir(i); }), ("hot-files", |s| { s.hot_files = true; s.set_view(View::Hot); }), ("files", |s| s.set_page(Page::Files)), ("old-files", |s| { s.files.age = 2; s.set_page(Page::Files); }), ("types", |s| { s.set_page(Page::Files); s.set_tab(Tab::Types); }), ("copies", |s| { s.set_page(Page::Files); s.set_tab(Tab::Copies); }), ("copied", |s| { s.set_page(Page::Files); s.set_tab(Tab::Copies); s.find_copies(); }), ("overview", |s| s.set_page(Page::Overview)), ("deep", |s| { for name in ["Library", "Containers"] { if let Some(i) = s.items.iter().position(|x| x.change.name == name) { s.open_dir(i); } } s.open_dir(0); }), ("long", |s| s.error = Some(format!("{}: Operation not permitted (os error 1)", s.path(3).join("x".repeat(180)).display()))), ("left-out", |s| { let p = s.path(3); s.ignore(p); }), ("settings", |s| s.settings_open = true), ("export", |s| s.export_open = true), ("picking", |s| { s.open_picker(); s.pick("2026-11-19".into()); s.preview("2026-12-10"); })],
+        scenes: &[("memory", |s| s.set_page(Page::Memory)), ("memory-days", |s| { s.set_page(Page::Memory); s.show_days(true); }), ("apps", |s| s.set_page(Page::Apps)), ("docker", |s| { s.set_page(Page::Apps); s.storage.select(state::storage::Tab::Docker) }), ("models", |s| { s.set_page(Page::Apps); s.storage.select(state::storage::Tab::Models) }), ("review", |s| s.set_page(Page::Review)), ("archive", |s| { s.set_page(Page::Review); s.show_review(state::review::Tab::Archive) }), ("review-rules", |s| { s.set_page(Page::Review); s.review.show(state::review::Tab::Rules) }), ("addon", |s| if s.addon.is_some() { s.set_page(Page::Addon) }), ("drill", |s| s.open_dir(0)), ("week", |s| s.preset(7)), ("map", |s| s.view = View::Map), ("hot", |s| s.set_view(View::Hot)), ("confirm", |s| s.trash(0)), ("point", |s| s.pointed = s.scans.last().map(|x| x.id)), ("access", |s| s.open_access()), ("access-waiting", |s| s.access = state::access::Access::Waiting), ("guide", |s| { s.close_access(); s.daily = Some(false); }), ("menu", |s| s.menu = Some(ui::menu::Menu { on: ui::menu::On::Dir(s.items[0].change.dir), at: (300.0, 390.0), sure: true })), ("choose", State::choose_folder), ("range", State::open_picker), ("history", |s| s.set_view(View::History)), ("deep-history", |s| s.open_history(0)), ("loose", |s| { let i = s.index(None).unwrap(); s.open_dir(i); }), ("hot-files", |s| { s.hot_files = true; s.set_view(View::Hot); }), ("files", |s| s.set_page(Page::Files)), ("old-files", |s| { s.files.age = 2; s.set_page(Page::Files); }), ("types", |s| { s.set_page(Page::Files); s.set_tab(Tab::Types); }), ("copies", |s| { s.set_page(Page::Files); s.set_tab(Tab::Copies); }), ("copied", |s| { s.set_page(Page::Files); s.set_tab(Tab::Copies); s.find_copies(); }), ("overview", |s| s.set_page(Page::Overview)), ("deep", |s| { for name in ["Library", "Containers"] { if let Some(i) = s.items.iter().position(|x| x.change.name == name) { s.open_dir(i); } } s.open_dir(0); }), ("long", |s| s.error = Some(format!("{}: Operation not permitted (os error 1)", s.path(3).join("x".repeat(180)).display()))), ("left-out", |s| { let p = s.path(3); s.ignore(p); }), ("settings", |s| s.settings_open = true), ("export", |s| s.export_open = true), ("picking", |s| { s.open_picker(); s.pick("2026-11-19".into()); s.preview("2026-12-10"); })],
         ..AppSpec::new(edition.title, (960.0, 760.0), State::load, view)
     };
     #[cfg(any(target_os = "macos", windows))]
     menu_bar::run(spec, tray);
     #[cfg(not(any(target_os = "macos", windows)))]
-    rune::run(spec);
+    tray::window(spec);
 }
 
 #[cfg(test)]
@@ -441,6 +460,10 @@ mod tests {
     }
 
     mod pages;
+    mod review;
+    mod archive_page;
+    mod storage;
+    mod updates;
 
     #[test]
     fn preset_picks_the_scan_nearest_the_target() {
