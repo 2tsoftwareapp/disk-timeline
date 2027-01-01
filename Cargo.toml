@@ -8,6 +8,10 @@ rune = { git = "https://github.com/anomalyco/rune", rev = "61f4afda9cee2f3f47291
 rusqlite = { version = "0.37", features = ["bundled"] }
 sha2 = "0.10"
 
+# Without this the crate hashes in plain code on these processors, at a sixth of the speed. MSVC cannot build it.
+[target.'cfg(all(target_arch = "aarch64", not(windows)))'.dependencies]
+sha2 = { version = "0.10", features = ["asm"] }
+
 [target.'cfg(not(any(target_os = "macos", windows)))'.dependencies]
 ksni = { version = "0.4", default-features = false, features = ["blocking", "zruntime"] }
 

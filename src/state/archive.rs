@@ -14,7 +14,7 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::{Duration, Instant};
 
 type Trash = fn(&Path) -> Result<(), String>;
-type Resume = fn(&Connection, i64, &AtomicBool, &mut dyn FnMut(u64, &Path), &mut dyn FnMut(&Path) -> Result<(), String>) -> Result<Report, String>;
+type Resume = fn(&Connection, i64, &AtomicBool, &mut dyn FnMut(Option<u64>, &Path), &mut dyn FnMut(&Path) -> Result<(), String>) -> Result<Report, String>;
 type Undo = fn(&Connection, i64, &mut dyn FnMut(&Path) -> Result<(), String>) -> Result<Vec<PathBuf>, String>;
 
 #[derive(Clone, Copy)]
@@ -30,12 +30,16 @@ pub(crate) struct Engine {
     pub(crate) disks: fn() -> Vec<PathBuf>,
 }
 
+fn disks() -> Vec<PathBuf> {
+    disk::disks().into_iter().chain(archive::drives()).collect()
+}
+
 impl Default for Engine {
     fn default() -> Self {
         Self {
             check: archive::check, prepare: archive::prepare, resume: archive::resume, undo: archive::roll_back,
             search: archive::search, reconnect: archive::reconnect, unfinished: archive::unfinished,
-            trash: actions::trash, disks: disk::disks,
+            trash: actions::trash, disks,
         }
     }
 }
@@ -132,9 +136,9 @@ pub(crate) struct Archive {
     pub(crate) found: Vec<Found>,
     pub(crate) error: Option<String>,
     pub(crate) finished: Option<Finished>,
-    pub(crate) current: Option<(u64, PathBuf)>,
+    pub(crate) current: Option<(Option<u64>, PathBuf)>,
     pub(crate) cancel: Arc<AtomicBool>,
-    progress: Option<Receiver<(u64, PathBuf)>>,
+    progress: Option<Receiver<(Option<u64>, PathBuf)>>,
     pending: Option<(Work, Receiver<Result<Answer, String>>)>,
     context: Option<(PathBuf, Option<i64>)>,
 }
@@ -305,9 +309,11 @@ impl State {
                 None => (engine.prepare)(&db, &sources, destination.as_deref().ok_or("Choose an archive drive.")?, keep)?,
             };
             let mut last = None;
-            let mut progress = |bytes, file: &Path| {
-                if last.is_some_and(|t: Instant| t.elapsed() < Duration::from_millis(50)) { return; }
-                last = Some(Instant::now());
+            let mut progress = |bytes: Option<u64>, file: &Path| {
+                // The change from copying to checking must show even when it comes right after a copied block.
+                let recent = |(t, copying): (Instant, bool)| copying == bytes.is_some() && t.elapsed() < Duration::from_millis(50);
+                if last.is_some_and(recent) { return; }
+                last = Some((Instant::now(), bytes.is_some()));
                 let _ = send.send((bytes, file.to_owned()));
                 if let Some(wake) = &wake { wake(); }
             };
