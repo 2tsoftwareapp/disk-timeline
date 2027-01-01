@@ -61,7 +61,9 @@ jobs:
           BINARY="$PWD/target/disk-timeline" VERSION="$version" LEGAL="$PWD/target/legal" \
             scripts/macos-app.sh "$PWD/target/dmg/Disk Timeline.app"
           ln -s /Applications target/dmg/Applications
-          hdiutil create -volname "Disk Timeline" -srcfolder target/dmg -ov -format UDZO target/Disk-Timeline-macOS.dmg
+          # hdiutil's own guess at the size is sometimes too small for the files.
+          size=$(($(du -sm target/dmg | cut -f1) + 50))
+          hdiutil create -volname "Disk Timeline" -srcfolder target/dmg -size "${size}m" -ov -format UDZO target/Disk-Timeline-macOS.dmg
       - name: Mount, scan and export
         run: |
           hdiutil attach target/Disk-Timeline-macOS.dmg -nobrowse -mountpoint /tmp/dmg
