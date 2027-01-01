@@ -105,7 +105,11 @@ fn choice(s: &State, index: usize) -> El {
     let c = &p.folder;
     let Ok(folders) = &c.folders else { return el() };
     let (name, path, folder) = if let Some(disk) = p.disks.get(index) {
-        let name = if cfg!(windows) { disk.display().to_string() } else { "Whole disk".into() };
+        let name = match disk.file_name() {
+            Some(name) => name.to_string_lossy().into_owned(),
+            None if cfg!(windows) => disk.display().to_string(),
+            None => "Whole disk".into(),
+        };
         (name, disk.clone(), true)
     } else {
         let i = index - p.disks.len();
@@ -186,7 +190,8 @@ fn copying(a: &Archive) -> El {
     let stopping = a.cancel.load(Ordering::Relaxed);
     let mut card = card().key("archive-progress").padding(16.0).gap(12.0);
     if let Some((bytes, path)) = &a.current {
-        card = card.child(title(format!("{} copied", size(*bytes)))).child(row().w_full().child(path_line(path)));
+        let doing = bytes.map_or_else(|| "Checking the copies before moving the originals…".into(), |n| format!("{} copied", size(n)));
+        card = card.child(title(doing)).child(row().w_full().child(path_line(path)));
     } else {
         card = card.child(title("Preparing the archive…"));
     }

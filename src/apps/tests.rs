@@ -41,6 +41,10 @@ fn mac_uses_bundle_ids_and_the_allowed_exact_names() {
             ("Library/Application Support/Shared", None),
             ("Library/Logs/Text Editor", None),
             ("Library/Caches/Text Editor Beta", None),
+            ("Library/Application Support/Text/Editor/Profile", Some(editor)),
+            ("Library/Application Support/Text", None),
+            ("Library/Application Support/Text/Editor Beta", None),
+            ("Library/Logs/Text/Editor", None),
             ("Library/Containers/com.example.Editor", Some(editor)),
             (
                 "Library/Containers/com.example.Editor.helper.extension/deep",

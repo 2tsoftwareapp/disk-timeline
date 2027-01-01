@@ -126,7 +126,7 @@ fn check_the_selection_then_find_the_copy_after_a_rename() {
 
 /// Pause during the real copy so the window can cancel before publication.
 fn pause(
-    db: &rusqlite::Connection, id: i64, cancel: &std::sync::atomic::AtomicBool, progress: &mut dyn FnMut(u64, &Path),
+    db: &rusqlite::Connection, id: i64, cancel: &std::sync::atomic::AtomicBool, progress: &mut dyn FnMut(Option<u64>, &Path),
     trash: &mut dyn FnMut(&Path) -> Result<(), String>,
 ) -> Result<archive::Report, String> {
     archive::resume(db, id, cancel, &mut |bytes, file| {

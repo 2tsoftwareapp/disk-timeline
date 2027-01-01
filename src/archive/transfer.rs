@@ -6,7 +6,7 @@ struct Copying<'a> {
     db: &'a Connection,
     job: &'a Job,
     cancel: &'a AtomicBool,
-    progress: &'a mut dyn FnMut(u64, &Path),
+    progress: &'a mut dyn FnMut(Option<u64>, &Path),
     checkpoint: &'a mut dyn FnMut(&str, &Path),
     bytes: u64,
     publish: Publish,
@@ -171,7 +171,7 @@ impl Copying<'_> {
             (self.checkpoint)("created", temp);
             digest = stream(&f.original, f.kind == "link", self.cancel, |bytes| {
                 self.bytes += bytes.len() as u64;
-                (self.progress)(self.bytes, &f.original);
+                (self.progress)(Some(self.bytes), &f.original);
                 active(self.cancel)
             })?;
             original(f)?;
@@ -371,9 +371,10 @@ impl Copying<'_> {
         tx.commit().map_err(sql)
     }
 
-    fn verify_pair(&self, f: &Entry) -> Result<(), String> {
+    fn verify_pair(&mut self, f: &Entry) -> Result<(), String> {
         ready(self.job, f)?;
         if f.kind != "dir" {
+            (self.progress)(None, &f.original);
             verify_digest(f, &self.job.folder.join(&f.path), self.cancel)?;
             if Some(stream(&f.original, f.kind == "link", self.cancel, |_| Ok(()))?) != f.sha256 {
                 return Err(format!("{} changed. Its original was kept.", f.original.display()));
@@ -496,7 +497,7 @@ pub(super) fn run(
     db: &Connection,
     id: i64,
     cancel: &AtomicBool,
-    progress: &mut dyn FnMut(u64, &Path),
+    progress: &mut dyn FnMut(Option<u64>, &Path),
     trash: &mut dyn FnMut(&Path) -> Result<(), String>,
     checkpoint: &mut dyn FnMut(&str, &Path),
 ) -> Result<Report, String> {
@@ -507,7 +508,7 @@ pub(super) fn run_with(
     db: &Connection,
     id: i64,
     cancel: &AtomicBool,
-    progress: &mut dyn FnMut(u64, &Path),
+    progress: &mut dyn FnMut(Option<u64>, &Path),
     trash: &mut dyn FnMut(&Path) -> Result<(), String>,
     checkpoint: &mut dyn FnMut(&str, &Path),
     publish: Publish,

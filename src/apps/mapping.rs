@@ -141,7 +141,14 @@ impl<'a> Owners<'a> {
             .map(|part| part.to_str());
         let scope = parts.next()??;
         match self.platform {
-            Platform::Mac if scope == "Library" => self.mac(parts.next()??, parts.next()??),
+            Platform::Mac if scope == "Library" => {
+                let (scope, name) = (parts.next()??, parts.next()??);
+                self.mac(scope, name).or_else(|| {
+                    // Chrome keeps its data in "Google/Chrome". Together the two folders spell the app's name.
+                    let product = parts.next()??;
+                    self.mac_named(scope, &format!("{name} {product}"))
+                })
+            }
             Platform::Windows if scope == "appdata" => {
                 if !matches!(parts.next()??, "local" | "roaming" | "locallow") {
                     return None;
@@ -205,14 +212,18 @@ impl<'a> Owners<'a> {
             }
             prefix = parent;
         }
-        if matches!(scope, "Application Support" | "Caches")
-            && let Some(app) = self.names.get(name).copied().flatten()
-        {
+        if let Some(app) = self.mac_named(scope, name) {
             return Some(app);
         }
         id.strip_prefix("com.apple.")
             .filter(|suffix| !suffix.is_empty())
             .map(|_| MACOS)
+    }
+
+    fn mac_named(&self, scope: &str, name: &str) -> Option<&'a str> {
+        matches!(scope, "Application Support" | "Caches")
+            .then(|| self.names.get(name).copied().flatten())
+            .flatten()
     }
 }
 

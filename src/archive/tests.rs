@@ -189,19 +189,22 @@ fn cancel_mid_chunk_and_retry_without_moving_the_new_neighbor() {
     fs::write(tmp.at("source/a"), vec![42; 300_000]).unwrap();
     let id = tmp.plan(&db, false);
     let cancel = AtomicBool::new(false);
-    let mut progress = |bytes, path: &Path| {
-        assert!(bytes > 0 && bytes < 300_000);
+    let mut progress = |bytes: Option<u64>, path: &Path| {
+        assert!(bytes.is_some_and(|n| n > 0 && n < 300_000));
         assert_eq!(path, tmp.at("source/a"));
         cancel.store(true, Ordering::Relaxed);
     };
     assert!(resume(&db, id, &cancel, &mut progress, &mut never).is_err());
     assert!(tmp.at("source/a").exists());
     fs::write(tmp.at("source/new"), b"new").unwrap();
-    let report = resume(&db, id, &RUN, &mut |_, _| {}, &mut |p| {
+    let mut steps = Vec::new();
+    let report = resume(&db, id, &RUN, &mut |bytes, _| steps.push(bytes.is_some()), &mut |p| {
         assert_eq!(p, tmp.at("source/a"));
         fs::rename(p, tmp.at("bin")).map_err(|e| e.to_string())
     })
     .unwrap();
+    steps.dedup();
+    assert_eq!(steps, [true, false], "copying is reported first, then checking");
     assert_eq!(fs::read(report.folder.join("source/a")).unwrap(), vec![42; 300_000]);
     assert!(tmp.at("source/new").exists());
 }

@@ -110,6 +110,37 @@ fn windows_format(text: &str) -> Option<String> {
         .find(|s| matches!(s.as_str(), "fat" | "fat32" | "exfat" | "ntfs" | "refs"))
 }
 
+/// Drives plugged into this computer or reached over the network, so nobody has to know where the system keeps them.
+#[cfg(unix)]
+pub(crate) fn drives() -> Vec<PathBuf> {
+    let program = if cfg!(target_os = "macos") { "/sbin/mount" } else { "mount" };
+    let out = Command::new(program).env("LC_ALL", "C").output();
+    out.map(|o| mounted(&String::from_utf8_lossy(&o.stdout))).unwrap_or_default()
+}
+
+/// Every drive has a letter here, and `disk::disks` lists those.
+#[cfg(windows)]
+pub(crate) fn drives() -> Vec<PathBuf> {
+    Vec::new()
+}
+
+#[cfg(any(unix, test))]
+fn mounted(text: &str) -> Vec<PathBuf> {
+    let mut found: Vec<PathBuf> = text
+        .lines()
+        .filter_map(|line| {
+            let (place, options) = line.split_once(" on ")?.1.rsplit_once(" (")?;
+            // Linux puts "type ext4" between the place and the options.
+            let place = place.rsplit_once(" type ").map_or(place, |(place, _)| place);
+            let outside = ["/Volumes/", "/media/", "/run/media/", "/mnt/"].iter().any(|dir| place.starts_with(dir));
+            let writable = !options.trim_end_matches(')').split([',', ' ']).any(|o| matches!(o, "read-only" | "ro"));
+            (outside && writable).then(|| place.into())
+        })
+        .collect();
+    found.sort();
+    found
+}
+
 #[cfg(any(target_os = "macos", test))]
 fn mount_format(text: &str, mount: &Path) -> Option<String> {
     let key = format!(" on {} (", mount.display());
@@ -217,4 +248,18 @@ fn parses_windows_and_network_volume_fixtures() {
     assert_eq!(windows_format("Volume Name : Backup\r\nFile System Name : FAT32\r\n").as_deref(), Some("fat32"));
     assert_eq!(windows_format("Unknown"), None);
     assert_eq!(mount_format("//user/server on /Volumes/My Files (smbfs, nodev)", Path::new("/Volumes/My Files")).as_deref(), Some("smbfs"));
+}
+
+#[test]
+fn lists_drives_that_can_take_an_archive() {
+    let mac = "/dev/disk3s1s1 on / (apfs, sealed, local, read-only, journaled)
+/dev/disk3s5 on /System/Volumes/Data (apfs, local, journaled)
+/dev/disk9s1 on /Volumes/Travel on tour (apfs, local, nodev, journaled)
+/dev/disk5s1 on /Volumes/Installer (hfs, local, nodev, read-only, noowners)
+//user@nas/share on /Volumes/My Files (smbfs, nodev, nosuid)";
+    assert_eq!(mounted(mac), [Path::new("/Volumes/My Files"), Path::new("/Volumes/Travel on tour")]);
+    let linux = "/dev/sda2 on / type ext4 (rw,relatime)
+/dev/sdb1 on /run/media/me/USB type exfat (rw,nosuid)
+/dev/sr0 on /media/me/DISC type iso9660 (ro,nosuid)";
+    assert_eq!(mounted(linux), [Path::new("/run/media/me/USB")]);
 }

@@ -16,6 +16,7 @@ mod plan;
 mod tests;
 mod transfer;
 
+pub(crate) use drive::drives;
 use drive::*;
 use plan::*;
 use transfer::*;
@@ -213,12 +214,13 @@ pub(crate) fn prepare_fixture(db: &Connection, sources: &[PathBuf], destination:
     prepare_on(db, sources, destination, keep, destination.parent().unwrap(), 1 << 30, &Volume::default(), |_, _| Ok(false))
 }
 
-/// A retry uses the saved list. Progress is cumulative bytes copied in this call and the original path.
+/// A retry uses the saved list. Progress is cumulative bytes copied in this call, or None while the pairs are
+/// compared before the originals move, and the original path.
 pub fn resume(
     db: &Connection,
     id: i64,
     cancel: &AtomicBool,
-    progress: &mut dyn FnMut(u64, &Path),
+    progress: &mut dyn FnMut(Option<u64>, &Path),
     trash: &mut dyn FnMut(&Path) -> Result<(), String>,
 ) -> Result<Report, String> {
     run(db, id, cancel, progress, trash, &mut |_, _| {})

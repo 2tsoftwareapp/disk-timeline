@@ -140,7 +140,8 @@ pub(crate) fn update_settings(s: &State) -> Option<El> {
     }
     Some(col().key("updates").w_full().gap(2.0)
         .child(row().w_full().gap(8.0).center_y().child(title).child(version)
-            .child(squeezed(status.clone(), 8).font(type_::LABEL).color(t.text).min_w(0.0).grow(1.0).help(status))
-            .child(check))
+            .child(el().grow(1.0)).child(check))
+        // An error is a sentence, so it gets a line of its own instead of the gap beside the button.
+        .children((!status.is_empty()).then(|| text(status).font(type_::LABEL).color(t.text).wrap_anywhere()))
         .child(switch).child(note))
 }
