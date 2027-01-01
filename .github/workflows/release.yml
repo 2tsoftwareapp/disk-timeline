@@ -1,6 +1,7 @@
 name: Release
 
-# A tag publishes. Running it by hand only builds and checks the three installers.
+# A tag makes a draft. Put the Mac image from scripts/macos-release.sh in it, with a new SHA256SUMS,
+# then publish it. Running this by hand only builds and checks the three installers.
 on:
   push:
     tags: ['v*']
@@ -128,5 +129,5 @@ jobs:
           mkdir out
           cp built/linux/disk-timeline-linux-amd64.deb built/macos/Disk-Timeline-macOS.dmg built/windows/Disk-Timeline-Setup.exe out/
           (cd out && sha256sum * > SHA256SUMS)
-          gh release create "$GITHUB_REF_NAME" --verify-tag --title "Disk Timeline ${GITHUB_REF_NAME#v}" \
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "Disk Timeline ${GITHUB_REF_NAME#v}" \
             --notes-file .github/release-notes.md out/*
