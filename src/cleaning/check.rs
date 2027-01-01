@@ -169,7 +169,9 @@ impl Cleaning<'_> {
                 WHERE s.total >= ?3
             ) SELECT path, bytes FROM tree WHERE NOT partial").map_err(sql)?;
         let rows = stmt.query_map(params![root.to_str(), scan, min], |r| {
-            Ok((scan, PathBuf::from(r.get::<_, String>(0)?), root.to_owned(), r.get(1)?))
+            // The query joins with "/". Windows shows and stores "\\".
+            let path = PathBuf::from(r.get::<_, String>(0)?).components().collect();
+            Ok((scan, path, root.to_owned(), r.get(1)?))
         }).map_err(sql)?;
         for row in rows { out.push(row.map_err(sql)?); }
         Ok(())

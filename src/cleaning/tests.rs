@@ -74,7 +74,7 @@ fn presets_are_opt_in_and_age_the_project() {
     };
     let mut t = Test::new("project");
     let pid = parent.parse::<u32>().unwrap();
-    t.home = disk::canonical(&std::env::temp_dir()).unwrap().join(format!("disk-timeline-{pid}-cleaning-presets/root"));
+    t.home = disk::canonical(&std::env::temp_dir()).unwrap().join(format!("disk-timeline-{pid}-cleaning-presets")).join("root");
     assert_eq!(t.home, disk::home());
     let mut all = rules(&t.db).unwrap();
     assert_eq!(all.len(), 7);
