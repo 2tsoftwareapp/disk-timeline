@@ -75,7 +75,7 @@ flowchart LR
 | Windows 10 1809 or later | [Disk-Timeline-Setup.exe](https://github.com/2tsoftwareapp/disk-timeline/releases/latest/download/Disk-Timeline-Setup.exe): run it |
 | Ubuntu 22.04+, Debian 12+ (amd64) | [disk-timeline-linux-amd64.deb](https://github.com/2tsoftwareapp/disk-timeline/releases/latest/download/disk-timeline-linux-amd64.deb): `sudo apt install ./disk-timeline-linux-amd64.deb` |
 
-The installers are not signed. On macOS, after the first blocked start, choose System Settings › Privacy & Security › Open Anyway. On Windows, choose More info › Run anyway. The Linux package turns on the daily scan and the tray icon from the next login.
+The Mac app is signed and checked by Apple. The Windows setup is not signed: if Windows warns, choose More info › Run anyway. The Linux package turns on the daily scan and the tray icon from the next login.
 
 Checksums and notes are on the [releases page](https://github.com/2tsoftwareapp/disk-timeline/releases).
 
