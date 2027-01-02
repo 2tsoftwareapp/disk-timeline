@@ -104,7 +104,7 @@ dd{margin:6px 0 0;color:var(--soft);max-width:34em}
 .needs{margin-top:24px;font-size:15px}
 
 footer{display:grid;grid-template-columns:6fr 3fr 2fr;gap:var(--gap);padding-top:var(--gap)}
-footer a,footer p{min-height:150px;padding:16px var(--pad);border-radius:6px 6px 0 0;background:var(--c);color:#fff;font-weight:600;font-size:clamp(18px,1.8vw,26px);letter-spacing:-.02em;text-decoration:none}
+footer>a,footer p{min-height:150px;padding:16px var(--pad);border-radius:6px 6px 0 0;background:var(--c);color:#fff;font-weight:600;font-size:clamp(18px,1.8vw,26px);letter-spacing:-.02em;text-decoration:none}
 footer a:hover{text-decoration:underline}
 footer a:focus-visible{outline-color:#fff;outline-offset:-6px}
 
@@ -117,7 +117,7 @@ footer a:focus-visible{outline-color:#fff;outline-offset:-6px}
   .split{grid-template-columns:minmax(0,1fr)}
   .split>h2,.lead{position:static}
 }
-@media(max-width:560px){dl{grid-template-columns:1fr;gap:26px}.tile div{padding:9px 10px}.tile span{font-size:13px}footer{grid-template-columns:1fr 1fr}footer a:first-child{grid-column:1/-1}footer a,footer p{min-height:96px;border-radius:6px}}
+@media(max-width:560px){dl{grid-template-columns:1fr;gap:26px}.tile div{padding:9px 10px}.tile span{font-size:13px}footer{grid-template-columns:1fr 1fr}footer>a:first-child{grid-column:1/-1}footer>a,footer p{min-height:96px;border-radius:6px}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.tile{transition:none}}
 </style>
 </head>
@@ -209,7 +209,7 @@ footer a:focus-visible{outline-color:#fff;outline-offset:-6px}
     <h3>Pro</h3>
     <div class="steps" id="pro-mac">
       <h3>Mac</h3>
-      <div class="step"><a class="get" href="https://buy.polar.sh/polar_cl_1nzzxbkv8fIpWV95NTK1r3vS9P6YrhbU91E2B2nagFJ">Buy Pro for Mac, $9</a><p>macOS 15 or later, Apple or Intel chip. Pay once, use it on all your computers, with no time limit.</p></div>
+      <div class="step"><a class="get" href="https://buy.polar.sh/polar_cl_1nzzxbkv8fIpWV95NTK1r3vS9P6YrhbU91E2B2nagFJ">Buy Pro for Mac, $9</a><p>macOS 15 or later, Apple or Intel chip. Pay once, use it on all your computers, with no time limit. <a href="refunds/">14-day refund</a>.</p></div>
       <div class="step"><header><span>1. Install</span></header><p>Quit Disk Timeline if it is open. Open the file you downloaded and drag the app to Applications. It takes the place of Free and keeps your scans. Pro is signed and checked by Apple, so it opens without a detour through System Settings.</p></div>
       <div class="step"><header><span>2. Full Disk Access</span></header><p>When the app asks for access, press its button and turn on Disk Timeline in System Settings. If nothing changes, quit and reopen the app. Do this even if you had allowed Free.</p></div>
       <div class="step"><header><span>3. Clean up</span></header><p>Press “Scan now”, then open “Pro” and “Clean up”. Pick folders and move them to the Trash. The space is free once you empty it.</p></div>
@@ -229,7 +229,8 @@ footer a:focus-visible{outline-color:#fff;outline-offset:-6px}
 <section class="split" id="questions">
   <h2>Questions</h2>
   <dl>
-    <div><dt>Does it send anything over the network?</dt><dd>Nothing about you or your files. The app only asks for the newest version number once a day, and you can turn that off. The history is a SQLite file in ~/.local/share/disk-timeline.</dd></div>
+    <div><dt>Does it send anything over the network?</dt><dd>Nothing about you or your files. The app only asks for the newest version number once a day, and you can turn that off. The history is a SQLite file in ~/.local/share/disk-timeline. <a href="privacy/">More about privacy</a>.</dd></div>
+    <div><dt>How is it different from DaisyDisk?</dt><dd>DaisyDisk maps what is big now. Disk Timeline shows what grew between two dates. <a href="daisydisk/">See them side by side</a>.</dd></div>
     <div><dt>What does Pro add?</dt><dd>On a Mac: Clean up, for all folders your tools can make again at once; Hidden space, for snapshots and purgeable space; and Servers, for SSH servers and network drives. It asks before it moves anything, only moves folders to the Trash, and never stores a server password. Everything else is in Free.</dd></div>
     <div><dt>Which systems does it run on?</dt><dd>macOS 15 or later, Windows 10 version 1809 or later, and Linux.</dd></div>
     <div><dt>When do I see the first comparison?</dt><dd>After two scans. Press “Scan now” twice, or wait for the daily scan.</dd></div>
@@ -243,7 +244,7 @@ footer a:focus-visible{outline-color:#fff;outline-offset:-6px}
 <footer>
   <a style="--c:var(--violet)" href="https://github.com/2tsoftwareapp/disk-timeline">Source code on GitHub</a>
   <a style="--c:var(--green)" href="https://github.com/2tsoftwareapp/disk-timeline/blob/main/PLAN.md">What is built and what is next</a>
-  <p style="--c:var(--brick)">Free is MIT licensed</p>
+  <p style="--c:var(--brick)">Free is MIT licensed. <a href="privacy/">Privacy</a>, <a href="refunds/">refunds</a></p>
 </footer>
 
 <script>

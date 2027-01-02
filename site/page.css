@@ -1,0 +1,47 @@
+/* Shared by the compare, privacy and refunds pages. Colours and type follow index.html. */
+@font-face{font-family:Geist;src:url(assets/fonts/Geist.ttf);font-weight:100 900;font-display:swap}
+:root{--free:#edf0f7;--ink:#1a1730;--soft:#565370;--line:#c9cede;--violet:#6a5ca6;--green:#117a1c;--teal:#0c755f;--brick:#a44545;--gap:4px;--pad:clamp(20px,3.2vw,48px)}
+*{box-sizing:border-box;margin:0}
+html{-webkit-text-size-adjust:100%}
+body{background:var(--free);color:var(--ink);font:400 17px/1.6 Geist,system-ui,sans-serif}
+a{color:inherit;text-underline-offset:.2em;text-decoration-thickness:1px}
+a:hover{text-decoration-thickness:2px}
+:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+h1,h2{text-wrap:balance;font-weight:700}
+h1{font-size:clamp(38px,4.7vw,72px);line-height:1;letter-spacing:-.045em;max-width:16em}
+h2{font-size:clamp(25px,2.3vw,34px);line-height:1.1;letter-spacing:-.03em}
+.top{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;font-size:15px;padding:var(--pad)}
+.top .home{display:flex;align-items:center;gap:8px;margin-right:auto;font-weight:700;text-decoration:none}
+.top img{width:26px;height:26px}
+main{padding:clamp(32px,5vw,72px) var(--pad) clamp(64px,8vw,120px)}
+.intro{margin-top:24px;max-width:36em;font-size:19px;color:var(--soft)}
+section{display:grid;grid-template-columns:4fr 8fr;gap:16px var(--pad);margin-top:clamp(48px,5.5vw,80px)}
+section>div{max-width:44em;min-width:0}
+section p+p,section ul+p,section p+ul{margin-top:14px}
+ul{padding-left:1.2em}
+li+li{margin-top:8px}
+code{overflow-wrap:anywhere}
+.go{display:inline-block;background:var(--ink);color:#fff;padding:14px 22px;border-radius:6px;font-weight:600;text-decoration:none}
+.go:hover{background:#36315c}
+.shot{display:block;width:100%;max-width:1100px;height:auto;margin-top:clamp(40px,5vw,64px);border-radius:6px}
+.table{margin-top:clamp(48px,5.5vw,80px);overflow-x:auto}
+table{width:100%;min-width:620px;border-collapse:collapse;text-align:left}
+th,td{padding:14px 20px 14px 0;vertical-align:top;border-bottom:1px solid var(--line)}
+thead th{font-size:19px;letter-spacing:-.015em}
+tbody th{width:24%;font-weight:600}
+td{width:38%;color:var(--soft)}
+.fine{margin-top:16px;font-size:14px;color:var(--soft);max-width:60em}
+footer{display:grid;grid-template-columns:repeat(4,1fr);gap:var(--gap)}
+footer a{min-height:96px;padding:16px var(--pad);border-radius:6px 6px 0 0;background:var(--c);color:#fff;font-weight:600;font-size:18px;text-decoration:none}
+footer a:hover{text-decoration:underline}
+footer a:focus-visible{outline-color:#fff;outline-offset:-6px}
+@media(max-width:900px){section{grid-template-columns:minmax(0,1fr)}footer{grid-template-columns:1fr 1fr}}
+/* On phones the row title gets its own line, so both apps fit side by side. */
+@media(max-width:640px){
+  table{min-width:0}
+  table,thead,tbody{display:block}
+  tr{display:grid;grid-template-columns:1fr 1fr;gap:4px 16px;padding:14px 0;border-bottom:1px solid var(--line)}
+  th,td,tbody th{width:auto;padding:0;border:0}
+  tbody th{grid-column:1/-1}
+  thead td{display:none}
+}
