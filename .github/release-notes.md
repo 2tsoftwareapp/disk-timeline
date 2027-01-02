@@ -1,16 +1,10 @@
-See which apps take the space, clean up by your own rules, and move old files to another drive.
+Fixes that protect your files.
 
-**New**
-- **Apps:** how much space each app takes and how much it grew, including what an app left behind after you removed it. Docker, WSL and local AI models have their own lists.
-- **Free up, Rules:** choose rules such as old downloads or build folders. All rules start off. After each scan, what matches waits for your review. Nothing moves until you press twice, and you can put it back.
-- **Free up, Archive:** copy old folders to another drive. The originals go to the Trash only after every copy is checked. You can search the archive while the drive is unplugged, and carry on if it was pulled out halfway.
-- **Updates:** the app looks for a new version once a day and can download and check it for you. It only asks GitHub for the version number. You can turn this off in Settings.
-- **Mac:** the app is now signed and checked by Apple, so it opens without a detour through System Settings.
-
-**Known limits**
-- An app counts as removed only if an earlier scan saw it installed.
-- Archiving has been tried on Mac disk images. It has not been tried on a physical exFAT drive or a network share. Keep the originals the first time.
-- Files, Types still counts a folder that only one of the scans could read as change.
+**Fixed**
+- **Duplicates:** if the other copy was changed or removed after the search, the app no longer deletes the one you have left. It asks you to search again.
+- **Docker and Ollama:** a stopped container is now shown as Stopped, not Unused. Before removing one, the app says that it does not go to the Trash.
+- **Archive:** you can no longer pick a folder in the Trash as the destination.
+- **Archive, Undo:** when some originals had already moved to the Trash, the app now lists them instead of saying they were left alone.
 
 To update, install over the old version. Your scans are kept.
 
