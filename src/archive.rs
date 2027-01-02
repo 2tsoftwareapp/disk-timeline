@@ -154,6 +154,18 @@ fn job(db: &Connection, id: i64) -> Result<Job, String> {
     .map_err(sql)
 }
 
+/// Originals that are no longer where they were, which Undo cannot bring back.
+pub(crate) fn moved_originals(db: &Connection, id: i64) -> Result<Vec<PathBuf>, String> {
+    let mut moved = Vec::new();
+    for f in entries(db, id)? {
+        let file = matches!(f.kind.as_str(), "file" | "link");
+        if file && (f.state == "original moved" || (f.state == "moving" && !present(&f.original)?)) {
+            moved.push(f.original);
+        }
+    }
+    Ok(moved)
+}
+
 fn entries(db: &Connection, id: i64) -> Result<Vec<Entry>, String> {
     let mut query = db
         .prepare(

@@ -118,7 +118,8 @@ enum Answer {
 
 pub(crate) enum Finished {
     Copied(Report, bool),
-    Undone(Vec<PathBuf>),
+    /// Copies left on the drive, and originals that had already moved.
+    Undone(Vec<PathBuf>, Vec<PathBuf>),
 }
 
 #[derive(Default)]
@@ -330,8 +331,9 @@ impl State {
         let path = self.db_path.clone();
         let mut engine = a.engine;
         self.archive_work(Work::Undo, move || {
-            let paths = (engine.undo)(&open(&path)?, id, &mut engine.trash)?;
-            Ok(Answer::Finished(Finished::Undone(paths)))
+            let db = open(&path)?;
+            let left = (engine.undo)(&db, id, &mut engine.trash)?;
+            Ok(Answer::Finished(Finished::Undone(left, archive::moved_originals(&db, id)?)))
         });
     }
 

@@ -240,6 +240,10 @@ pub(super) fn plan_on(
         return Err("The destination is read-only.".into());
     }
     let home = home.canonicalize().map_err(at(home))?;
+    // Emptying the trash would take the archive with it.
+    if crate::desktop::in_trash(&destination, &home) {
+        return Err("Choose a destination outside the Trash.".into());
+    }
     let mut roots: Vec<PathBuf> = Vec::new();
     for source in sources {
         let path = selected(source)?;

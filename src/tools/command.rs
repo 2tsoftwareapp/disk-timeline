@@ -32,6 +32,15 @@ impl Action {
         })
     }
 
+    /// What to know before running it. None of these removals goes through the Trash.
+    pub(crate) fn warning(&self) -> &'static str {
+        if self.args.first().is_some_and(|a| a == "container") {
+            "This permanently removes the container and the changes stored inside it. You cannot undo this."
+        } else {
+            "This does not go to the Trash. To get it back, download or build it again."
+        }
+    }
+
     /// Quotes arguments for display. The command runs with the original argument boundaries.
     pub(crate) fn shown(&self) -> String {
         std::iter::once(self.program.to_string_lossy().into_owned())

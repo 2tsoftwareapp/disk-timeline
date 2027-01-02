@@ -168,6 +168,10 @@ impl State {
             return;
         }
         self.files.confirm = None;
+        if self.page == Page::Files && self.files.tab == Tab::Copies && !self.spare_copy(path) {
+            self.error = Some("This file or its other copies changed since the search. Find duplicates again.".into());
+            return;
+        }
         match actions::trash(path) {
             Ok(()) => {
                 self.files.trashed.insert(path.to_path_buf());
@@ -176,6 +180,11 @@ impl State {
             }
             Err(e) => self.error = Some(e),
         }
+    }
+
+    fn spare_copy(&self, path: &Path) -> bool {
+        let gone = |p: &Path| self.files.trashed.contains(p) || self.in_trash(p);
+        self.files.copies.iter().flatten().any(|group| group.can_drop(path, gone))
     }
 
     /// Looks for equal files among the large ones of the latest scan.

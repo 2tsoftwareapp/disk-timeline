@@ -314,6 +314,8 @@ fn trash_failure_can_be_retried_without_repeating_a_completed_move() {
     });
     assert!(result.is_err());
     assert_eq!(calls, vec![tmp.at("source"), tmp.at("source.txt")]);
+    let moved = moved_originals(&db, id).unwrap();
+    assert!(!moved.is_empty() && moved.iter().all(|p| p.starts_with(tmp.at("source")) && !p.exists()));
     resume(&db, id, &RUN, &mut |_, _| {}, &mut |p| {
         assert_eq!(p, tmp.at("source.txt"));
         fs::rename(p, tmp.at("bin2")).map_err(|e| e.to_string())
@@ -447,6 +449,16 @@ fn preview_reads_only_and_warns_for_the_destination() {
         assert!(unknown.warnings.iter().any(|s| s.contains("4 GiB")));
     }
     assert_eq!(fs::read_dir(tmp.at("drive")).unwrap().count(), 0);
+}
+
+#[test]
+fn the_trash_is_not_a_destination() {
+    let tmp = Temp::new();
+    let trash = tmp.at(if cfg!(windows) { "drive/$Recycle.Bin" } else { "home/.Trash" });
+    fs::create_dir_all(&trash).unwrap();
+    let volume = Volume::default();
+    let refused = plan_on(&[tmp.at("source")], &trash, &tmp.at("home"), 100, &volume, |_, _| Ok(false));
+    assert!(refused.is_err_and(|e| e.contains("Trash")));
 }
 
 #[test]

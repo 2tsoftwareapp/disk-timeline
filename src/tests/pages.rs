@@ -165,6 +165,21 @@ fn the_last_copy_cannot_be_trashed() {
 }
 
 #[test]
+fn a_copy_removed_elsewhere_keeps_the_last_one() {
+    let (mut rt, dir) = pages("copy-gone");
+    press(&mut rt, "page-files");
+    press(&mut rt, "tab-copies");
+    press(&mut rt, "copies-find");
+    wait(&mut rt, |s| s.files.copies.is_some());
+    let paths = rt.state.files.copies.as_ref().unwrap()[0].paths.clone();
+    std::fs::remove_file(&paths[1]).unwrap();
+    rt.state.trash_file(&paths[0]);
+    rt.state.trash_file(&paths[0]);
+    assert!(paths[0].exists() && rt.state.files.trashed.is_empty() && rt.state.error.is_some());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn a_card_of_the_overview_opens_its_folder() {
     let (mut rt, dir) = pages("overview");
     press(&mut rt, "page-overview");

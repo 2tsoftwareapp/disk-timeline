@@ -184,7 +184,8 @@ fn tool_line(s: &State, item: &Item) -> El {
     let mut line = row().key(format!("{}-{}", stored.source, stored.id)).w_full().h(ROW_H).px(12.0).gap(12.0)
         .center_y().radius(radius::MD).fill(t.card).child(name);
     if item.unused == Some(true) {
-        line = line.child(note("Unused"));
+        // A stopped container still holds what was written inside it.
+        line = line.child(note(if stored.source == "docker container" { "Stopped" } else { "Unused" }));
     }
     let mut action = row().w(30.0);
     if !s.storage.busy() && s.storage.confirm.is_none() && let Some(removal) = &item.removal {
@@ -211,7 +212,9 @@ fn group(tab: Tab, g: usize, group: &Group) -> El {
 fn confirmation(name: &str, action: &Removal) -> El {
     let t = theme();
     let details = match action {
-        Removal::Command(command) => note(command.shown()).wrap_anywhere(),
+        Removal::Command(command) => col().w_full().gap(4.0)
+            .child(note(command.shown()).wrap_anywhere())
+            .child(note(command.warning()).wrap_anywhere()),
         Removal::Trash(path) => col().w_full().gap(4.0)
             .child(note(path.display().to_string()).wrap_anywhere())
             .child(note("Moves to the Trash.")),

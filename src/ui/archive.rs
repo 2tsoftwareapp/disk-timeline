@@ -1,6 +1,7 @@
 //! Review the copy before anything is written to the other disk.
 
 use super::{message, note, panel, scroll};
+use crate::actions::BIN;
 use crate::icons;
 use crate::state::State;
 use crate::state::review::archive::{Archive, Finished, Pick, Picker, Section, Work};
@@ -205,7 +206,7 @@ fn jobs(a: &Archive) -> El {
         return area.child(note(if a.error.is_some() { "Archive history is unavailable." } else { "No unfinished archives." }));
     }
     if a.confirm.is_some() {
-        area = area.child(note("Undo sends checked copies to the drive’s Trash. Originals stay where they are.").wrap());
+        area = area.child(note("Undo sends checked copies to the drive’s Trash. It does not bring back originals already moved to the Trash.").wrap());
     }
     area.child(scroll("archive-job-scroll", col().key("archive-job-list").w_full().gap(4.0).virtual_rows(a.jobs.len(), 64.0,
         |s: &State, i| Cow::Owned(format!("archive-job-{}", s.review.archive.jobs[i].id)), job)))
@@ -251,9 +252,14 @@ fn finished(done: &Finished) -> El {
             }
             r.skipped.len() + r.leftovers.len()
         }
-        Finished::Undone(paths) => {
-            area = area.child(title("Undo complete")).child(note("Originals were left alone. Copies needed to keep your files safe stayed on the drive."));
-            paths.len()
+        Finished::Undone(left, moved) => {
+            let words = if moved.is_empty() {
+                "Originals were left alone. Copies needed to keep your files safe stayed on the drive.".into()
+            } else {
+                format!("Some originals had already moved: {}. Undo did not bring them back. Restore them from the {BIN}; their archive copies stayed on the drive.", moved.len())
+            };
+            area = area.child(title("Undo complete")).child(note(words).wrap());
+            moved.len() + left.len()
         }
     };
     area.child(scroll("archive-result-scroll", col().key("archive-results").w_full().virtual_rows(count, 36.0,
@@ -268,7 +274,10 @@ fn detail(s: &State, i: usize) -> El {
             if let Some(path) = r.skipped.get(i) { return item.child(note("Skipped")).child(path_line(path)); }
             &r.leftovers[i - r.skipped.len()]
         }
-        Some(Finished::Undone(paths)) => &paths[i],
+        Some(Finished::Undone(left, moved)) => {
+            if let Some(path) = moved.get(i) { return item.child(note("Already moved")).child(path_line(path)); }
+            &left[i - moved.len()]
+        }
         None => return el(),
     };
     item.child(note("Left on the drive")).child(path_line(path))

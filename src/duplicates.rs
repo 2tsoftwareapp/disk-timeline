@@ -7,7 +7,7 @@ use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Instant;
+use std::time::{Instant, SystemTime};
 
 const HEAD: usize = 64 << 10;
 const CHUNK: usize = 1 << 20;
@@ -17,6 +17,15 @@ pub struct Copies {
     /// What one of them takes on disk.
     pub bytes: u64,
     pub paths: Vec<PathBuf>,
+    /// Length and modification time of each path when it was read.
+    stamps: Vec<Stamp>,
+}
+
+type Stamp = (u64, Option<SystemTime>);
+
+fn stamp(path: &Path) -> Option<Stamp> {
+    let meta = std::fs::symlink_metadata(path).ok().filter(|m| m.is_file())?;
+    Some((meta.len(), meta.modified().ok()))
 }
 
 impl Copies {
@@ -24,12 +33,21 @@ impl Copies {
     pub fn spare(&self) -> u64 {
         self.bytes * (self.paths.len() as u64).saturating_sub(1)
     }
+
+    /// Whether `victim` can go: it and at least one other path not `gone` are still as they were read.
+    /// Looks at metadata only, so it is quick enough to ask on a button press.
+    pub fn can_drop(&self, victim: &Path, gone: impl Fn(&Path) -> bool) -> bool {
+        let unchanged = |i: usize| stamp(&self.paths[i]) == Some(self.stamps[i]);
+        let Some(at) = self.paths.iter().position(|p| p == victim) else { return false };
+        unchanged(at) && (0..self.paths.len()).any(|i| i != at && !gone(&self.paths[i]) && unchanged(i))
+    }
 }
 
 struct Candidate {
     path: PathBuf,
     len: u64,
     bytes: u64,
+    modified: Option<SystemTime>,
 }
 
 /// Reads up to `CHUNK` bytes, then rests as long as that took, so the disk stays free for others.
@@ -80,7 +98,7 @@ pub fn find(paths: Vec<PathBuf>, stop: &AtomicBool, progress: &mut dyn FnMut(u64
         let bytes = place.bytes;
         // A file that lives in the cloud has no blocks here, and reading it would download it.
         if bytes >= FILE_FLOOR && seen.insert(place.id) {
-            by_size.entry(meta.len()).or_default().push(Candidate { path, len: meta.len(), bytes });
+            by_size.entry(meta.len()).or_default().push(Candidate { path, len: meta.len(), bytes, modified: meta.modified().ok() });
         }
     }
     by_size.retain(|_, files| files.len() > 1);
@@ -120,6 +138,7 @@ pub fn find(paths: Vec<PathBuf>, stop: &AtomicBool, progress: &mut dyn FnMut(u64
             }
             found.extend(groups.into_iter().filter(|g| g.len() > 1).map(|g| Copies {
                 bytes: g.iter().map(|c| c.bytes).min().unwrap_or(0),
+                stamps: g.iter().map(|c| (c.len, c.modified)).collect(),
                 paths: g.into_iter().map(|c| c.path).collect(),
             }));
         }
@@ -131,6 +150,25 @@ pub fn find(paths: Vec<PathBuf>, stop: &AtomicBool, progress: &mut dyn FnMut(u64
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_copy_goes_only_while_another_is_unchanged() {
+        let dir = std::env::temp_dir().join(format!("disk-timeline-{}-spare", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let paths = [dir.join("a"), dir.join("b")];
+        for path in &paths {
+            std::fs::write(path, vec![7u8; 1 << 20]).unwrap();
+        }
+        let stop = AtomicBool::new(false);
+        let found = find(paths.to_vec(), &stop, &mut |_, _| {}).unwrap();
+        assert!(found[0].can_drop(&paths[0], |_| false));
+        assert!(!found[0].can_drop(&paths[0], |p| p == paths[1]), "the other one is in the trash");
+        std::fs::write(&paths[1], b"changed").unwrap();
+        assert!(!found[0].can_drop(&paths[0], |_| false));
+        std::fs::remove_file(&paths[1]).unwrap();
+        assert!(!found[0].can_drop(&paths[0], |_| false));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn only_equal_contents_are_grouped() {
