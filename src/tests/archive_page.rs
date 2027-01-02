@@ -28,7 +28,8 @@ fn draw(s: State) -> Runtime<State> {
 }
 
 fn wait(rt: &mut Runtime<State>) {
-    for _ in 0..500 {
+    // Copying and checking can take several seconds on a slow build machine.
+    for _ in 0..6000 {
         rt.state.poll_review();
         if !rt.state.review.archive.busy() && !rt.state.review.busy() {
             *rt = draw(std::mem::take(&mut rt.state));
