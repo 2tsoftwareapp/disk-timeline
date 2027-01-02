@@ -293,7 +293,7 @@ narrow.addEventListener('change', () => draw(shown));
 if (!matchMedia('(prefers-reduced-motion:reduce)').matches) {
   // Plays only while it can be seen, so it costs nothing to those who never scroll to it.
   const demo = document.getElementById('demo');
-  new IntersectionObserver(([e]) => e.isIntersecting ? demo.play().catch(() => {}) : demo.pause(), { threshold: .4 }).observe(demo);
+  new IntersectionObserver((seen) => seen.at(-1).intersectionRatio >= .4 ? demo.play().catch(() => {}) : demo.pause(), { threshold: [0, .4] }).observe(demo);
 }
 if (matchMedia('(prefers-reduced-motion:reduce)').matches) draw(last);
 else {
