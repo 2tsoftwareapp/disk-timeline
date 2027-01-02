@@ -23,11 +23,15 @@ Disk usage tools show what takes up space now. **Disk Timeline shows what grew.*
 
 | History of one folder | Files not modified for months |
 |---|---|
-| ![A line chart of the size of Library from 14 November to 27 December](assets/screenshots/history.png) | ![Large files not modified in 6 months](assets/screenshots/files.png) |
+| ![A line chart of the size of Library from 30 November to 30 December](assets/screenshots/history.png) | ![Large files not modified in 6 months](assets/screenshots/files.png) |
 
 | Overview | Picking two days |
 |---|---|
 | ![Watched folders and the ones that grew unusually](assets/screenshots/overview.png) | ![A calendar that marks the days the disk grew or shrank](assets/screenshots/calendar.png) |
+
+| Space by app | Memory by app, day to day |
+|---|---|
+| ![Apps ranked by size, with Docker first at 35.9 GB](assets/screenshots/apps.png) | ![The memory each app used on 30 December and the change since the day before](assets/screenshots/memory.png) |
 
 The banner is an illustration. The demo and the screenshots show the app on a made-up home folder.
 
