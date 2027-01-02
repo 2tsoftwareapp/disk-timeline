@@ -9,7 +9,13 @@
 <link rel="icon" href="assets/icons/disk-timeline.png">
 <meta property="og:title" content="Disk Timeline: see what grew">
 <meta property="og:description" content="Compare two scans of your disk. For Mac, Windows and Linux, open source.">
-<meta property="og:image" content="https://2tsoftwareapp.github.io/disk-timeline/assets/screenshots/treemap.png">
+<meta property="og:image" content="https://disk-timeline.2tsoftware.app/assets/social.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="Disk Timeline showing that a disk grew by 22.7 GB in a week">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://disk-timeline.2tsoftware.app/">
+<meta name="twitter:card" content="summary_large_image">
 <style>
 @font-face{font-family:Geist;src:url(assets/fonts/Geist.ttf);font-weight:100 900;font-display:swap}
 /* The folder colours are the ones the app's treemap uses. */
@@ -51,6 +57,8 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 .views{display:grid;grid-template-columns:repeat(12,1fr);gap:var(--gap);padding:var(--gap) 0}
 .view{grid-column:span 5;display:flex;flex-direction:column;color:#fff;background:var(--c);border-radius:6px;padding:var(--pad) var(--pad) 0;overflow:hidden}
 .view.wide{grid-column:span 7}
+.view.full{grid-column:1/-1}
+.view video{display:block;width:100%;max-width:1100px;height:auto;margin:auto auto 0;border-radius:10px 10px 0 0}
 .view p{margin:12px 0 36px;max-width:32em}
 .view img{display:block;width:100%;height:auto;margin-top:auto;border-radius:10px 10px 0 0}
 .view .near{width:150%;max-width:none;border-radius:10px 0 0 0}
@@ -120,6 +128,7 @@ footer a:focus-visible{outline-color:#fff;outline-offset:-6px}
 </div>
 
 <section class="views" id="views" aria-label="Views">
+  <article class="view full" style="--c:var(--teal)"><h2>From “disk full” to the culprit</h2><p>An example disk gained 22.7 GB in a week. Three clicks later you know that Docker took almost half of it.</p><video id="demo" src="assets/demo.mp4" poster="assets/demo-poster.webp" width="1920" height="1648" muted loop playsinline controls preload="none" aria-label="A 14 second demo without sound: comparing two scans, opening Library and Containers, then the list of all growth and the space each app takes"></video></article>
   <article class="view wide" style="--c:var(--violet)"><h2>What grew?</h2><p>Every folder, ranked by how much it gained between two scans. Open one to go deeper.</p><img src="assets/screenshots/list.png" width="960" height="760" loading="lazy" alt="Folders ranked by growth, with Library first at +12.5 GB"></article>
   <article class="view" style="--c:var(--plum)"><h2>Since when?</h2><p>Compare with yesterday, a week ago, a month ago, or any two days you pick.</p><img class="near" src="assets/screenshots/calendar.png" width="960" height="760" loading="lazy" alt="A calendar that marks the days the disk grew or shrank"></article>
   <article class="view" style="--c:var(--gold)"><h2>Where exactly?</h2><p>The folders where the new bytes really sit, at any depth. No byte is counted twice.</p><img src="assets/screenshots/growth.png" width="960" height="760" loading="lazy" alt="The biggest growth across all folder levels"></article>
@@ -281,6 +290,11 @@ const bars = days.map((day, at) => {
 });
 let playing;
 narrow.addEventListener('change', () => draw(shown));
+if (!matchMedia('(prefers-reduced-motion:reduce)').matches) {
+  // Plays only while it can be seen, so it costs nothing to those who never scroll to it.
+  const demo = document.getElementById('demo');
+  new IntersectionObserver(([e]) => e.isIntersecting ? demo.play().catch(() => {}) : demo.pause(), { threshold: .4 }).observe(demo);
+}
 if (matchMedia('(prefers-reduced-motion:reduce)').matches) draw(last);
 else {
   // Plays the month once, then waits for the visitor.

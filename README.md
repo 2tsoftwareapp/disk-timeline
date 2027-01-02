@@ -13,7 +13,9 @@
   <img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-0aac23">
 </p>
 
-Disk usage tools show what takes up space now. **Disk Timeline shows what grew.** It records the size of every folder on a schedule and compares any two scans. It runs on macOS, Windows and Linux, and nothing about you or your files leaves your machine. [Website](https://2tsoftwareapp.github.io/disk-timeline/)
+Disk usage tools show what takes up space now. **Disk Timeline shows what grew.** It records the size of every folder on a schedule and compares any two scans. It runs on macOS, Windows and Linux, and nothing about you or your files leaves your machine. [Website](https://disk-timeline.2tsoftware.app/)
+
+![A 14 second demo: the disk grew 22.7 GB in a week, and opening Library and Containers shows that Docker took 10.9 GB of it](assets/demo.webp)
 
 | List | Treemap |
 |---|---|
@@ -27,7 +29,7 @@ Disk usage tools show what takes up space now. **Disk Timeline shows what grew.*
 |---|---|
 | ![Watched folders and the ones that grew unusually](assets/screenshots/overview.png) | ![A calendar that marks the days the disk grew or shrank](assets/screenshots/calendar.png) |
 
-The banner is an illustration. The screenshots show the app on a made-up home folder.
+The banner is an illustration. The demo and the screenshots show the app on a made-up home folder.
 
 ## Features
 
