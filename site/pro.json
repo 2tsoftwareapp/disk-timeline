@@ -1,4 +1,4 @@
 {
-  "version": "1.1.0",
-  "notes": "**New in Pro**\n- Hidden space: explains space macOS reports but a scan cannot find, such as purgeable space and snapshots.\n- Servers: watch how folders grow on servers over SSH and on mounted network drives.\n\n**New in both editions**\n- Apps: space by app, Docker and local AI models.\n- Free up: cleanup rules you approve, and archives on another drive.\n\nDownload it from the link in your purchase email, then install over the old version. Your scans are kept."
+  "version": "1.1.1",
+  "notes": "**Fixes that protect your files**\n- Duplicates: the last unchanged copy is never moved to the Trash.\n- Archives: the Trash is refused as a destination.\n- Undo now says which originals it did not bring back.\n- Docker: stopped containers are labelled \"Stopped\", and removing one warns what is lost.\n\nDownload it from the link in your purchase email, then install over the old version. Your scans are kept."
 }
